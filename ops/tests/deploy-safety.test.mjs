@@ -442,7 +442,7 @@ for (const mode of ["missing", "foreign", "invalid", "malformed", "ambiguous"]) 
     const commands = readFileSync(fixture.commandLog, "utf8");
     assert.notEqual(result.status, 0, output);
     assert.match(output, /currently deployed immutable images|previous.*digest/i);
-    assert.doesNotMatch(commands, /prisma migrate|money:reconcile| up -d --no-build/);
+    assert.doesNotMatch(commands, /prisma(?:\/build\/index\.js)? migrate|money:reconcile|scripts\/reconcile-exact-money\.js| up -d --no-build/);
     assert.throws(() => readFileSync(fixture.lastDeployFile, "utf8"));
   });
 }
@@ -453,7 +453,7 @@ for (const mode of ["missing", "ambiguous"]) {
     t.after(() => rmSync(fixture.root, { recursive: true, force: true }));
     const result = runSafeDeploy(fixture, { PREVIOUS_DIGEST_MODE: mode, PREVIOUS_DIGEST_ROLE: "frontend" });
     assert.notEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
-    assert.doesNotMatch(readFileSync(fixture.commandLog, "utf8"), /prisma migrate|money:reconcile| up -d --no-build/);
+    assert.doesNotMatch(readFileSync(fixture.commandLog, "utf8"), /prisma(?:\/build\/index\.js)? migrate|money:reconcile|scripts\/reconcile-exact-money\.js| up -d --no-build/);
     assert.throws(() => readFileSync(fixture.lastDeployFile, "utf8"));
   });
 }
@@ -464,7 +464,7 @@ test("a previous digest for a different local image is rejected", (t) => {
   const result = runSafeDeploy(fixture, { MISMATCH_PREVIOUS_DIGEST_ID: "true" });
   const commands = readFileSync(fixture.commandLog, "utf8");
   assert.notEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
-  assert.doesNotMatch(commands, /prisma migrate|money:reconcile| up -d --no-build/);
+  assert.doesNotMatch(commands, /prisma(?:\/build\/index\.js)? migrate|money:reconcile|scripts\/reconcile-exact-money\.js| up -d --no-build/);
   assert.throws(() => readFileSync(fixture.lastDeployFile, "utf8"));
 });
 
