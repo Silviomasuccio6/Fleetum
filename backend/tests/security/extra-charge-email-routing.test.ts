@@ -68,7 +68,8 @@ const contractMeta = (data: Fixture): Record<string, unknown> => ({
   tenantId: data.tenant.id, actorUserId:data.user.id,siteAuthorization:commandAuthorization(data.user.id),bookingId: data.booking.id, contractId: data.contract.id, contractDeliveryId: data.contractDelivery.id
 });
 const invoiceMeta = (data: Fixture): Record<string, unknown> => ({
-  tenantId: data.tenant.id, invoiceId: data.invoice.id, invoiceDeliveryId: data.invoiceDelivery.id
+  tenantId: data.tenant.id, invoiceId: data.invoice.id, invoiceDeliveryId: data.invoiceDelivery.id,
+  invoiceEmailCommandKey: `synthetic-invoice-${data.invoice.id}`
 });
 const reminderMeta = (data: Fixture): Record<string, unknown> => ({
   tenantId: data.tenant.id,siteAuthorization:commandAuthorization(data.user.id),stoppageId: data.stoppage.id, reminderType: "MANUAL"
@@ -78,9 +79,12 @@ const legacyExtraMeta = (data: Fixture): Record<string, unknown> => ({
 });
 
 const enqueue = async (data: Fixture, type: string, meta: Record<string, unknown>, options: { noQueueTenant?: boolean; maxAttempts?: number } = {}) => {
+  const recipient = type === "BOOKING_CONTRACT" ? data.contractDelivery.recipient
+    : type === "SAAS_INVOICE_EMAIL" ? data.invoiceDelivery.recipient
+    : data.workshop.email!;
   const row = await queue.enqueue({
     tenantId: options.noQueueTenant ? undefined : data.tenant.id, type,
-    recipient: type==="BOOKING_CONTRACT"?data.contractDelivery.recipient:data.workshop.email!, subject: type==="BOOKING_CONTRACT"?data.contractDelivery.subject:"Synthetic routing email", body: type==="BOOKING_CONTRACT"?data.contractDelivery.body:"Synthetic routing body", meta
+    recipient, subject: type==="BOOKING_CONTRACT"?data.contractDelivery.subject:"Synthetic routing email", body: type==="BOOKING_CONTRACT"?data.contractDelivery.body:"Synthetic routing body", meta
   });
   queueIds.push(row.id);
   if (options.maxAttempts) await prisma.emailQueue.update({ where: { id: row.id }, data: { maxAttempts: options.maxAttempts } });
