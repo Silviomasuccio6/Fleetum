@@ -65,10 +65,11 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
   const normalizedRequestedPlan = useMemo(
     () =>
       plans.find(
-        (plan) => plan.name.toLowerCase() === requestedPlan.toLowerCase(),
+        (plan) => plan.code.toLowerCase() === requestedPlan,
       )?.name ?? "",
     [requestedPlan],
   );
+  const isPlanContact = Boolean(normalizedInitialPlan || normalizedRequestedPlan);
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
   const activePlan =
     selectedPlan !== null
@@ -81,7 +82,10 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
   const [saveError, setSaveError] = useState("");
   const [submittedRequest, setSubmittedRequest] =
     useState<SubmittedDemoRequest | null>(null);
+  const continueLabel = isPlanContact ? "Continua" : "Scegli giorno e percorso";
+  const submitLabel = isPlanContact ? "Invia richiesta" : "Invia richiesta demo";
   const hasStarted = useRef(false);
+  const submissionInFlight = useRef(false);
   const requestRef = useRef<{ fingerprint: string; key: string } | null>(null);
   const stepTwoRef = useRef<HTMLDivElement>(null);
   const successRef = useRef<HTMLDivElement>(null);
@@ -121,10 +125,12 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
     if (!fieldValue(form, "company")) {
       nextErrors.company = "Inserisci il nome dell’azienda.";
     }
-    if (!fieldValue(form, "preferredDate")) {
+    const preferredDate = fieldValue(form, "preferredDate");
+    const preferredTime = fieldValue(form, "preferredTime");
+    if (!preferredDate && (!isPlanContact || preferredTime)) {
       nextErrors.preferredDate = "Scegli un giorno indicativo.";
     }
-    if (!fieldValue(form, "preferredTime")) {
+    if (!preferredTime && (!isPlanContact || preferredDate)) {
       nextErrors.preferredTime = "Scegli una fascia oraria.";
     }
     if (form.get("privacy") !== "accepted") {
@@ -135,6 +141,8 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submissionInFlight.current) return;
+
     const currentForm = event.currentTarget;
     const form = new FormData(currentForm);
 
@@ -169,14 +177,17 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
     const submittedSummary: SubmittedDemoRequest = {
       company: fieldValue(form, "company"),
       vehicles: fieldValue(form, "vehicles"),
-      plan: fieldValue(form, "plan"),
+      plan: activePlan,
       preferredDate: fieldValue(form, "preferredDate"),
       preferredTime: fieldValue(form, "preferredTime"),
     };
     const goals = fieldValue(form, "goals");
+    const { preferredDate, preferredTime } = submittedSummary;
     const message = [
       `Piano di interesse: ${submittedSummary.plan || "Da valutare insieme"}.`,
-      `Preferenza demo: ${submittedSummary.preferredDate} alle ${submittedSummary.preferredTime}.`,
+      preferredDate && preferredTime
+        ? `Preferenza di contatto: ${preferredDate} alle ${preferredTime}.`
+        : "",
       goals ? `Priorità operative: ${goals}` : "",
     ]
       .filter(Boolean)
@@ -200,6 +211,7 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
       requestRef.current = { fingerprint: requestFingerprint, key: globalThis.crypto.randomUUID() };
     }
 
+    submissionInFlight.current = true;
     setIsSubmitting(true);
 
     try {
@@ -215,33 +227,34 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
         },
       );
 
-      if (!response.ok) {
-        if (response.status === 429) {
-          throw new Error(
-            "Hai effettuato troppe richieste. Attendi qualche minuto e riprova.",
-          );
-        }
-        if (response.status === 502) {
-          throw new Error(
-            "La richiesta è stata registrata, ma la notifica automatica non è riuscita. Non inviarla di nuovo: il team Fleetum può già visualizzarla.",
-          );
-        }
-        throw new Error(
-          "Non è stato possibile inviare la richiesta. Riprova tra poco.",
+      const result = await response.json().catch(() => null);
+      if (response.status === 429) {
+        setSaveError(
+          "Hai effettuato troppe richieste. Attendi qualche minuto e riprova.",
         );
+        return;
+      }
+      if (response.status === 502 && result?.error === "DEMO_EMAIL_FAILED") {
+        setSaveError(
+          "La richiesta è registrata. La notifica non è partita. Puoi riprovare con gli stessi dati senza creare un doppione.",
+        );
+        return;
+      }
+      if (response.status !== 202 || result?.ok !== true) {
+        setSaveError("Non è stato possibile confermare l’invio. Riprova tra poco.");
+        return;
       }
 
       setSubmittedRequest(submittedSummary);
       setSubmitted(true);
       requestRef.current = null;
       currentForm.reset();
-    } catch (error) {
+    } catch {
       setSaveError(
-        error instanceof Error
-          ? error.message
-          : "Connessione temporaneamente non disponibile. Riprova tra poco.",
+        "Connessione temporaneamente non disponibile. Riprova tra poco.",
       );
     } finally {
+      submissionInFlight.current = false;
       setIsSubmitting(false);
     }
   }
@@ -254,13 +267,16 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
         role="status"
         aria-live="polite"
       >
-        <span>Richiesta ricevuta</span>
-        <h2>La demo è stata richiesta.</h2>
-        <p>
-          Hai scelto il {submittedRequest?.preferredDate} alle{" "}
-          {submittedRequest?.preferredTime}. Il team Fleetum riceverà la
-          richiesta e ti contatterà per confermare l’appuntamento.
-        </p>
+        <h2>{isPlanContact ? "Richiesta ricevuta" : "La demo è stata richiesta."}</h2>
+        {isPlanContact ? (
+          <p>Il team Fleetum ti ricontatterà all’indirizzo email che hai indicato.</p>
+        ) : (
+          <p>
+            Hai scelto il {submittedRequest?.preferredDate} alle{" "}
+            {submittedRequest?.preferredTime}. Il team Fleetum ti contatterà
+            per confermare l’appuntamento.
+          </p>
+        )}
         <div className="success-summary">
           <div>
             <span>Flotta</span>
@@ -277,6 +293,7 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
           onClick={() => {
             setSubmitted(false);
             setSubmittedRequest(null);
+            setSelectedPlan(null);
             setStep(1);
             setErrors({});
             hasStarted.current = false;
@@ -296,7 +313,7 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
       onSubmit={submit}
       onFocus={trackStart}
     >
-      <div className="form-progress" aria-label="Avanzamento richiesta demo">
+      <div className="form-progress" aria-label="Avanzamento richiesta">
         <div className={step === 1 ? "is-active" : "is-complete"}>
           <span>01</span>
           <strong>Contesto</strong>
@@ -304,21 +321,27 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
         <i />
         <div className={step === 2 ? "is-active" : ""}>
           <span>02</span>
-          <strong>Agenda</strong>
+          <strong>{isPlanContact ? "Preferenze" : "Agenda"}</strong>
         </div>
       </div>
 
       <div className="form-heading">
-        <span>Richiesta demo · passaggio {step} di 2</span>
+        <span>
+          {isPlanContact ? "Richiesta di contatto" : "Richiesta demo"} · passaggio {step} di 2
+        </span>
         <h2>
-          {step === 1
-            ? "Tre informazioni per iniziare."
-            : "Scegli quando approfondire."}
+          {isPlanContact && activePlan
+            ? `Informazioni sul piano ${activePlan}`
+            : step === 1
+              ? "Tre informazioni per iniziare."
+              : "Scegli quando approfondire."}
         </h2>
         <p>
           {step === 1
-            ? "Nessun telefono richiesto. Useremo questi dati solo per preparare il contesto."
-            : "Completa l’azienda e salva una preferenza di giorno e orario."}
+            ? "Nessun telefono richiesto. Useremo questi dati per rispondere alla tua richiesta."
+            : isPlanContact
+              ? "Completa i dati dell’azienda. Giorno e orario sono facoltativi."
+              : "Completa l’azienda e indica una preferenza di giorno e orario."}
         </p>
       </div>
 
@@ -409,7 +432,7 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
           </div>
 
           <div className="field">
-            <label htmlFor="plan">Percorso di interesse</label>
+            <label htmlFor="plan">Piano di interesse</label>
             <select
               id="plan"
               name="plan"
@@ -426,7 +449,9 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
           </div>
 
           <div className="field">
-            <label htmlFor="preferredDate">Giorno preferito *</label>
+            <label htmlFor="preferredDate">
+              Giorno preferito{!isPlanContact && " *"}
+            </label>
             <input
               id="preferredDate"
               name="preferredDate"
@@ -445,7 +470,9 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
           </div>
 
           <div className="field">
-            <label htmlFor="preferredTime">Orario preferito *</label>
+            <label htmlFor="preferredTime">
+              Orario preferito{!isPlanContact && " *"}
+            </label>
             <select
               id="preferredTime"
               name="preferredTime"
@@ -563,11 +590,7 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
           disabled={isSubmitting}
           aria-busy={isSubmitting}
         >
-          {isSubmitting
-            ? "Invio in corso…"
-            : step === 1
-              ? "Scegli giorno e percorso"
-              : "Invia richiesta demo"}
+          {isSubmitting ? "Invio in corso…" : step === 1 ? continueLabel : submitLabel}
         </button>
       </div>
       <p className="local-form-note">

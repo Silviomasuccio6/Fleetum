@@ -32,7 +32,9 @@
     "test:operations": "node --test --test-concurrency=1 ops/tests/*.test.mjs",
     "verify:migration-compatibility": "bash ops/verify-migration-compatibility.sh",
     "verify:restore-recovery": "node ops/verify-restore-recovery.mjs",
-    "verify:staging-bootstrap": "bash ops/verify-staging-bootstrap.sh"
+    "verify:staging-bootstrap": "bash ops/verify-staging-bootstrap.sh",
+    "dev:ui-preview": "node ops/ui-preview.mjs",
+    "verify:ui-booking": "node ops/verify-ui-booking.mjs"
   },
   "overrides": {
     "@prisma/config": {

@@ -191,9 +191,9 @@ export const faqs = [
       "Sì. I prezzi mensili mostrati per Starter, Pro ed Enterprise includono l’IVA.",
   },
   {
-    question: "È prevista una prova?",
+    question: "Come posso chiedere informazioni su un piano?",
     answer:
-      "Il flusso prevede 14 giorni di prova. Prima dell’attivazione viene richiesto un metodo di pagamento valido.",
+      "Seleziona Starter, Pro o Enterprise e invia la richiesta di contatto. Il team Fleetum ti ricontatterà per approfondire.",
   },
   {
     question: "Fleetum gestisce più sedi?",

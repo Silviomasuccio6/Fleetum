@@ -529,18 +529,17 @@ export default function Home() {
                     data-track="plan_select"
                     data-plan={plan.name.toLowerCase()}
                     data-location="home_pricing"
+                    aria-label={`Richiedi informazioni sul piano ${plan.name}`}
                   >
-                    {plan.name === "Enterprise"
-                      ? "Prenota consulenza"
-                      : "Inizia prova guidata"}{" "}
+                    Richiedi informazioni{" "}
                     <Arrow />
                   </a>
                 </article>
               ))}
             </div>
             <p className="pricing-disclaimer">
-              Il trial di 14 giorni richiede un metodo di pagamento valido
-              prima dell’attivazione.
+              Scegli il piano che ti interessa e inviaci una richiesta. Ti
+              ricontatteremo per parlarne.
             </p>
           </div>
         </section>
@@ -568,8 +567,8 @@ export default function Home() {
                 <span>02</span>
                 <h3>Prezzi leggibili</h3>
                 <p>
-                  Tre piani mensili, IVA inclusa, con condizioni del trial
-                  dichiarate prima dell’attivazione.
+                  Prezzi mensili IVA inclusa e funzionalità a confronto per
+                  Starter, Pro ed Enterprise.
                 </p>
               </article>
               <article>
@@ -595,10 +594,10 @@ export default function Home() {
         <section className="scene scene-faq" id="faq">
           <div className="scene-inner faq-layout">
             <div className="scene-heading">
-              <span className="kicker">09 · PRODOTTO, PREZZI E PROVA</span>
+              <span className="kicker">09 · PRODOTTO, PREZZI E CONTATTI</span>
               <h2>Prima di vedere Fleetum in azione.</h2>
               <p>
-                Risposte essenziali su prodotto, prezzi, prova e gestione
+                Risposte essenziali su prodotto, prezzi, contatti e gestione
                 operativa.
               </p>
             </div>

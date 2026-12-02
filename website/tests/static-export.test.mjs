@@ -245,6 +245,45 @@ test("uses the shared commercial catalog for public monthly and annual pricing",
   assert.doesNotMatch(pricingPage, /<strong>129/);
 });
 
+test("routes every public plan action to the contact form and describes the contact flow", async () => {
+  const [home, pricing, instructions] = await Promise.all([
+    readFile(routeHtml(""), "utf8"),
+    readFile(routeHtml("prezzi"), "utf8"),
+    readFile(path.join(outRoot, "llms.txt"), "utf8"),
+  ]);
+  const surfaces = [
+    { html: home, location: "home_pricing" },
+    { html: pricing, location: "pricing_hero" },
+    { html: pricing, location: "pricing_page" },
+  ];
+
+  for (const { html, location } of surfaces) {
+    const planLinks = [...html.matchAll(/<a\b([^>]*)>([^]*?)<\/a>/g)].filter(
+      ([, attributes]) => attributes.includes(`data-location="${location}"`),
+    );
+
+    assert.equal(planLinks.length, 3, location);
+    for (const plan of ["starter", "pro", "enterprise"]) {
+      const matches = planLinks.filter(([, attributes]) =>
+        attributes.includes(`data-plan="${plan}"`),
+      );
+      assert.equal(matches.length, 1, `${location} · ${plan}`);
+      const [, attributes, label] = matches[0];
+      assert.ok(attributes.includes(`href="/demo?plan=${plan}"`));
+      assert.match(label, /Richiedi informazioni/);
+    }
+  }
+
+  for (const copy of [home, pricing, instructions]) {
+    assert.doesNotMatch(
+      copy,
+      /inizia prova guidata|prenota consulenza|14 giorni di prova|metodo di pagamento/i,
+    );
+  }
+  assert.match(home, /Come posso chiedere informazioni su un piano\?/);
+  assert.match(pricing, /Come posso chiedere informazioni su un piano\?/);
+});
+
 test("keeps demo submission connected to the public API with consent-aware analytics", async () => {
   const [demoPage, demoForm, analytics, publicApi] = await Promise.all([
     readFile(routeHtml("demo"), "utf8"),

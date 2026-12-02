@@ -8,7 +8,7 @@ import { buildMetadata } from "../../lib/seo";
 export const metadata: Metadata = buildMetadata({
   title: "Demo gestionale autonoleggio",
   description:
-    "Richiedi una demo Fleetum costruita su sedi, flotta, processi, booking, contratti e priorità reali del tuo autonoleggio.",
+    "Chiedi informazioni sui piani Fleetum o richiedi una demo personalizzata per il tuo autonoleggio.",
   path: "/demo",
 });
 
@@ -17,7 +17,7 @@ export default function DemoPage() {
     <>
       <WebPageJsonLd
         name="Demo gestionale autonoleggio Fleetum"
-        description="Richiedi una demo Fleetum costruita su sedi, flotta, processi, booking, contratti e priorità reali del tuo autonoleggio."
+        description="Chiedi informazioni sui piani Fleetum o richiedi una demo personalizzata per il tuo autonoleggio."
         path="/demo"
       />
       <SiteHeader />
@@ -26,11 +26,11 @@ export default function DemoPage() {
           <div className="detail-inner demo-layout">
             <div className="demo-copy">
               <Breadcrumbs items={[{ label: "Demo", href: "/demo" }]} />
-              <span className="kicker">Demo personalizzata · 20 minuti</span>
-              <h1>Partiamo da sedi, flotta e priorità.</h1>
+              <span className="kicker">Contatti Fleetum</span>
+              <h1>Parliamo del tuo autonoleggio.</h1>
               <p>
-                Ti mostriamo booking, contratti e controlli rilevanti per il
-                tuo team.
+                Chiedi informazioni su un piano o richiedi una demo
+                personalizzata di 20 minuti.
               </p>
               <a className="demo-tour-link" href="/tour">
                 Preferisci vedere prima il prodotto? Apri la demo interattiva.
@@ -47,16 +47,16 @@ export default function DemoPage() {
                   <span>02</span>
                   <div>
                     <strong>Scegli una preferenza</strong>
-                    <p>Giorno, orario e percorso operativo.</p>
+                    <p>Indica il piano che ti interessa o quando preferisci fare la demo.</p>
                   </div>
                 </article>
                 <article>
                   <span>03</span>
                   <div>
-                    <strong>Conferma con il team Fleetum</strong>
+                    <strong>Parla con il team Fleetum</strong>
                     <p>
-                      Ricevi un contatto per validare giorno, orario e
-                      percorso della demo.
+                      Ti ricontatteremo per rispondere alla richiesta o
+                      confermare l’appuntamento.
                     </p>
                   </div>
                 </article>

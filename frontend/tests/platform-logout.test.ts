@@ -128,7 +128,7 @@ const actualLayoutLogout = (events: string[]) => {
   }).outputText;
   return vm.runInNewContext(callback, {
     platformAdminUseCases, platformAuthStorage,
-    setLoggingOut: () => {}, snackbar: { error: () => events.push("error") }, navigate: (url: string) => events.push(url)
+    setLoggingOut: () => {}, snackbar: { capture: () => "synthetic-platform-scope", error: () => events.push("error") }, navigate: (url: string) => events.push(url)
   }) as () => Promise<void>;
 };
 test("actual layout does not navigate when a newer login runs after clear but before awaited logout resumes", async () => {
@@ -183,7 +183,7 @@ const run = ${initializers.get("handlePlatformAuthError")}; run`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
   }).outputText;
   return vm.runInNewContext(callback, { platformAdminUseCases,
-    snackbar: { error: () => events.push("error") }, navigate: (url: string) => events.push(url)
+    snackbar: { capture: () => "synthetic-platform-scope", error: () => events.push("error") }, navigate: (url: string) => events.push(url)
   }) as (error: unknown) => boolean;
 };
 for (const stale of [false, true]) test(`actual page auth-error handler ${stale ? "ignores an old" : "clears a current"} request after unauthorized response`, async () => {
@@ -199,4 +199,22 @@ for (const stale of [false, true]) test(`actual page auth-error handler ${stale 
   assert(failure); assert.equal(handle(failure), true);
   assert.equal(platformAuthStorage.get(), stale ? "synthetic-new-bearer" : null);
   assert.deepEqual(events, stale ? [] : ["error", "/login"]);
+});
+
+for (const stale of [false, true]) test(`live metrics unauthorized response ${stale ? "preserves a newer" : "clears its current"} Platform session`, async () => {
+  const events: string[] = [];
+  const handle = actualPageAuthFailure(events);
+  platformAuthStorage.set("synthetic-old-live-bearer");
+  globalThis.fetch = async () => {
+    if (stale) platformAuthStorage.set("synthetic-new-live-bearer");
+    return result(401, { error: "PLATFORM_SESSION_REVOKED", message: "Sessione scaduta" });
+  };
+  let failure: unknown;
+  try { await platformAdminUseCases.dashboardLiveMetrics(); } catch (error) { failure = error; }
+  assert(failure);
+  assert.equal(handle(failure), true);
+  assert.equal(platformAuthStorage.get(), stale ? "synthetic-new-live-bearer" : null);
+  assert.deepEqual(events, stale ? [] : ["error", "/login"]);
+  assert.equal(JSON.stringify(failure).includes("synthetic-old-live-bearer"), false);
+  assert.equal(JSON.stringify(failure).includes("synthetic-new-live-bearer"), false);
 });

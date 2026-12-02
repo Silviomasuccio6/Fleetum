@@ -63,7 +63,7 @@ export function PricingExperience() {
       <p className="billing-condition" aria-live="polite">
         {isAnnual
           ? `Fatturazione annuale anticipata con sconto del ${annualDiscountPercent}%. Importi IVA inclusa.`
-          : "Fatturazione mensile. Puoi valutare il piano durante 14 giorni di prova."}
+          : "Prezzi con fatturazione mensile."}
       </p>
 
       <div className="pricing-grid pricing-grid-page">
@@ -103,10 +103,9 @@ export function PricingExperience() {
               data-plan={plan.name.toLowerCase()}
               data-billing={billing}
               data-location="pricing_page"
+              aria-label={`Richiedi informazioni sul piano ${plan.name}`}
             >
-              {plan.name === "Enterprise"
-                ? "Prenota consulenza"
-                : "Inizia prova guidata"}{" "}
+              Richiedi informazioni{" "}
               <Arrow />
             </a>
           </article>
@@ -142,16 +141,6 @@ export function PricingExperience() {
           </tbody>
         </table>
       </div>
-
-      <aside className="trial-conditions" aria-label="Condizioni della prova">
-        <strong>Condizioni della prova</strong>
-        <p>
-          Il flusso commerciale prevede 14 giorni di prova e richiede un
-          metodo di pagamento valido prima dell’attivazione. Dopo la demo,
-          l’attivazione avviene nell’area riservata tramite Stripe: il sito
-          pubblico non acquisisce direttamente i dati della carta.
-        </p>
-      </aside>
     </div>
   );
 }
