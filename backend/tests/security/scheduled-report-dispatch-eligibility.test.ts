@@ -315,7 +315,7 @@ describe("scheduled report dispatch eligibility", () => {
     ];
     const rows = await Promise.all(types.map((type, index) => enqueue(`other-${index}`, type === "PUBLIC_DEMO_REQUEST" ? undefined : tenantId, {
       type, meta: type === "SAAS_INVOICE_EMAIL"
-        ? { tenantId, invoiceId: invoice.id, invoiceDeliveryId: invoiceDelivery.id } : undefined
+        ? { tenantId, invoiceId: invoice.id, invoiceDeliveryId: invoiceDelivery.id, invoiceEmailCommandKey: 'synthetic-invoice-other-types' } : undefined
     })));
     const calls: string[] = [];
     emailSender.send = async (input) => {
