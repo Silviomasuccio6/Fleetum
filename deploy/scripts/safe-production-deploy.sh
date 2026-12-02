@@ -507,11 +507,11 @@ main() {
 
   log "running Prisma migrations"
   run docker compose "${COMPOSE_ARGS[@]}" run --rm backend \
-    sh -lc 'if [ -n "${DIRECT_URL:-}" ]; then export DATABASE_URL="$DIRECT_URL"; fi; npx prisma migrate deploy --schema prisma/schema.prisma'
+    sh -lc 'if [ -n "${DIRECT_URL:-}" ]; then export DATABASE_URL="$DIRECT_URL"; fi; node /app/node_modules/prisma/build/index.js migrate deploy --schema prisma/schema.prisma'
 
   log "reconciling exact monetary shadow columns"
   run docker compose "${COMPOSE_ARGS[@]}" run --rm backend \
-    sh -lc 'if [ -n "${DIRECT_URL:-}" ]; then export DATABASE_URL="$DIRECT_URL"; fi; npm run money:reconcile:prod'
+    sh -lc 'if [ -n "${DIRECT_URL:-}" ]; then export DATABASE_URL="$DIRECT_URL"; fi; node dist/scripts/reconcile-exact-money.js'
 
   log "restarting production containers"
   if run docker compose "${COMPOSE_ARGS[@]}" up -d --no-build; then

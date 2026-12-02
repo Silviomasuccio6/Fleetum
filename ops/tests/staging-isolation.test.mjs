@@ -23,7 +23,7 @@ test("staging Caddy covers app, API, Platform and denies robots and sitemap disc
 test("staging migration validates runtime env before Prisma and observes safety before proof", () => {
   const workflow = source(".github/workflows/deploy-staging.yml");
   const trustedDeploy = source("ops/staging/run-deploy.sh");
-  assert.match(trustedDeploy, /node dist\/shared\/config\/env\.js && npx prisma migrate deploy/);
+  assert.match(trustedDeploy, /node dist\/shared\/config\/env\.js && node \/app\/node_modules\/prisma\/build\/index\.js migrate deploy/);
   assert.match(workflow, /\.fleetum-control\/ops\/staging\/run-deploy\.sh/);
   assert.match(workflow, /name: Verify observed staging isolation/);
   assert.match(workflow, /capture-staging-runtime\.mjs deploy staging-runtime-isolation\.json/);

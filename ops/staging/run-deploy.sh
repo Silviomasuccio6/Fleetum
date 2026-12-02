@@ -49,7 +49,7 @@ compose_args=(--project-name fleetum-staging --env-file /opt/fleetum-staging/env
 if [ "$ingress_mode" = shared ]; then compose_args+=(-f docker-compose.staging.shared.yml); fi
 staging_compose() { "${docker_command[@]}" compose "${compose_args[@]}" "$@" 3<&-; }
 staging_compose pull
-staging_compose run --rm -T backend sh -c 'node dist/shared/config/env.js && npx prisma migrate deploy --schema prisma/schema.prisma'
+staging_compose run --rm -T backend sh -c 'node dist/shared/config/env.js && node /app/node_modules/prisma/build/index.js migrate deploy --schema prisma/schema.prisma'
 if [ "$bootstrap" = true ]; then
   # Never place the credentials in argv, an env file, a temporary file or logs.
   staging_compose run --rm -T backend node dist/scripts/staging-bootstrap.js <&3 3<&-
