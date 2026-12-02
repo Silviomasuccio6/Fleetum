@@ -33,7 +33,12 @@ export const readSafeExternalCalendarFeed=async(rawUrl:string,dependencies=defau
   const timeout=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{active=false;const failure=error("Timeout download feed",504,"EXTERNAL_FEED_TIMEOUT");request?.destroy(failure);reject(failure);},TIMEOUT_MS);});
   const operation=(async()=>{
     let addresses:Address[];
-    try{addresses=isIP(host)?[{address:host,family:isIP(host)}]:await dependencies.resolve(host);}catch{throw error("Host feed non risolvibile");}
+    if (isIP(host) && !publicCalendarFeedAddress(host)) throw error("Host feed non consentito");
+    try {
+      addresses = await dependencies.resolve(host);
+    } catch {
+      throw error("Host feed non risolvibile");
+    }
     if(!addresses.length||addresses.some(row => isIP(row.address) !== row.family || !publicCalendarFeedAddress(row.address)))throw error("Host feed non consentito");
     if(!active)throw error("Timeout download feed",504,"EXTERNAL_FEED_TIMEOUT");
     const pinned=addresses[0];
