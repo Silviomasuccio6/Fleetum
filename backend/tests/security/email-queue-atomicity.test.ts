@@ -22,7 +22,7 @@ const enqueue = async (suffix: string) => {
   return item;
 };
 
-const enqueueInvoice = async (suffix: string, options: { invalidDeliveryId?: boolean; maxAttempts?: number } = {}) => {
+const enqueueInvoice = async (suffix: string, options: { maxAttempts?: number } = {}) => {
   const tenant = await prisma.tenant.create({ data: { name: `Email Queue ${runId} ${suffix}` } });
   tenantIds.push(tenant.id);
   const invoice = await prisma.invoice.create({
@@ -54,7 +54,8 @@ const enqueueInvoice = async (suffix: string, options: { invalidDeliveryId?: boo
     meta: {
       tenantId: tenant.id,
       invoiceId: invoice.id,
-      invoiceDeliveryId: options.invalidDeliveryId ? `missing-${delivery.id}` : delivery.id
+      invoiceDeliveryId: delivery.id,
+      invoiceEmailCommandKey: `synthetic-invoice-${suffix}`
     }
   });
   queueIds.push(item.id);
@@ -158,14 +159,24 @@ describe("email queue atomic claims", () => {
   });
 
   it("rolls back SENT and retries only local finalization after the provider accepted", async () => {
-    const { item, invoice, delivery, tenant } = await enqueueInvoice("FINALIZER_ROLLBACK", { invalidDeliveryId: true });
+    const { item, invoice, delivery } = await enqueueInvoice("FINALIZER_ROLLBACK");
     const providerCalls: string[] = [];
     emailSender.send = async (input) => {
       providerCalls.push(String(input.idempotencyKey));
       return { provider: "resend", id: "provider-deduplicated-email" };
     };
 
-    await new EmailQueueService().processPending(new Date(), { ids: [item.id] });
+    const transaction = prisma.$transaction.bind(prisma);
+    (prisma as any).$transaction = (execute: (db: unknown) => Promise<unknown>) =>
+      transaction(async (db) => {
+        await execute(db);
+        throw new Error("synthetic rollback before finalization commit");
+      });
+    try {
+      await new EmailQueueService().processPending(new Date(), { ids: [item.id] });
+    } finally {
+      (prisma as any).$transaction = transaction;
+    }
 
     const afterFailure = await prisma.emailQueue.findUniqueOrThrow({ where: { id: item.id } });
     assert.equal(afterFailure.status, "PENDING");
@@ -176,15 +187,7 @@ describe("email queue atomic claims", () => {
 
     await prisma.emailQueue.update({
       where: { id: item.id },
-      data: {
-        nextAttemptAt: new Date(0),
-        meta: {
-          ...((afterFailure.meta ?? {}) as Record<string, unknown>),
-          tenantId: tenant.id,
-          invoiceId: invoice.id,
-          invoiceDeliveryId: delivery.id
-        }
-      }
+      data: { nextAttemptAt: new Date(0) }
     });
     await new EmailQueueService().processPending(new Date(), { ids: [item.id] });
 
@@ -252,7 +255,7 @@ describe("email queue atomic claims", () => {
     assert.equal((await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).status, "GENERATED");
     const retryableDelivery = await prisma.invoiceDelivery.findUniqueOrThrow({ where: { id: delivery.id } });
     assert.equal(retryableDelivery.status, "PENDING");
-    assert.match(retryableDelivery.errorMessage ?? "", /provider outage/);
+    assert.equal(retryableDelivery.errorMessage, "INVOICE_EMAIL_ATTEMPT_FAILED");
 
     await prisma.emailQueue.update({ where: { id: item.id }, data: { nextAttemptAt: new Date(0) } });
     await new EmailQueueService().processPending(new Date(), { ids: [item.id] });

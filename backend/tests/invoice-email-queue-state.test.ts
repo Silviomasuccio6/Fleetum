@@ -106,6 +106,7 @@ test("invoice email keeps an in-flight leased queue item pending", async () => {
 
     assert.equal(result.data.status, "GENERATED");
     assert.equal(result.data.deliveries[0]?.status, "PENDING");
+    assert.deepEqual(result.emailDelivery, { id: delivery.id, status: "PENDING" });
     assert.equal(auditAction, "PLATFORM_INVOICE_EMAIL_QUEUED");
     assert.equal(directFinalizationCalls, 0);
   } finally {

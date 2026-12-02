@@ -4220,28 +4220,6 @@ img {
   color: #8b9ba8;
 }
 
-.trial-conditions {
-  margin-top: 26px;
-  padding: 24px 28px;
-  display: grid;
-  grid-template-columns: minmax(180px, 0.3fr) 1fr;
-  gap: 28px;
-  border-left: 4px solid var(--blue-600);
-  background: #eaf5ff;
-}
-
-.trial-conditions strong {
-  color: var(--blue-700);
-  font-size: 13px;
-}
-
-.trial-conditions p {
-  margin: 0;
-  color: var(--slate);
-  font-size: 13px;
-  line-height: 1.65;
-}
-
 .submit-button:disabled {
   cursor: progress;
   opacity: 0.72;
@@ -4757,12 +4735,6 @@ img {
   .workflow-table-wrap {
     margin-right: -17px;
     margin-left: -17px;
-  }
-
-  .trial-conditions {
-    grid-template-columns: 1fr;
-    gap: 10px;
-    padding: 22px;
   }
 
   .cookie-banner {

@@ -51,7 +51,7 @@ Si parte da processi, sedi, ruoli e fonti dati; poi si configura il flusso minim
 - Starter: 149 EUR al mese, IVA inclusa.
 - Pro: 199 EUR al mese, IVA inclusa.
 - Enterprise: 249 EUR al mese, IVA inclusa.
-- Il flusso prevede 14 giorni di prova e richiede un metodo di pagamento valido prima dell’attivazione.
+- Ogni piano rimanda al modulo di richiesta di contatto con il piano di interesse preselezionato.
 - La fatturazione annuale prevede uno sconto del 15% rispetto a dodici mensilità.
 
 ## Sicurezza e adozione
@@ -74,4 +74,4 @@ Si parte da processi, sedi, ruoli e fonti dati; poi si configura il flusso minim
 - Privacy, termini, cookie e DPA sono predisposizioni operative da validare professionalmente prima della vendita definitiva.
 - Non vengono dichiarate certificazioni, clienti o metriche non verificabili.
 - La richiesta demo viene inviata tramite l'API pubblica Fleetum; le statistiche first-party vengono raccolte soltanto dopo consenso analytics.
-- Il sito pubblico non raccoglie dati di pagamento: trial e abbonamenti vengono attivati nell'area riservata tramite Stripe.
+- Il modulo pubblico raccoglie i recapiti necessari al team Fleetum per rispondere alla richiesta.

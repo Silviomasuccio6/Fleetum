@@ -31,11 +31,12 @@
     "react-dom": "^18.3.1",
     "react-helmet-async": "^3.0.0",
     "react-hook-form": "^7.53.0",
-    "react-router-dom": "7.18.3",
+    "react-router-dom": "7.18.5",
     "recharts": "^2.12.7",
     "tailwind-merge": "^2.6.0",
     "zod": "4.6.7",
-    "zustand": "^4.5.5"
+    "zustand": "^4.5.5",
+    "pdfjs-dist": "5.4.296"
   },
   "devDependencies": {
     "@types/react": "^18.3.5",

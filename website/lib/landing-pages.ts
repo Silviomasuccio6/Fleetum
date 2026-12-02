@@ -412,9 +412,9 @@ export const landingPages: Record<string, LandingPageData> = {
           "No. Il perimetro va scelto in base a utilità, qualità e obblighi di conservazione.",
       },
       {
-        question: "Il sito pubblico attiva Fleetum?",
+        question: "Come posso approfondire un piano Fleetum?",
         answer:
-          "No. Il sito presenta prodotto e demo; l’attivazione richiede onboarding, scelta del piano e checkout Stripe nell’area riservata.",
+          "Apri la pagina Prezzi e richiedi informazioni sul piano che ti interessa. Il team Fleetum ti ricontatterà.",
       },
     ],
     related: [

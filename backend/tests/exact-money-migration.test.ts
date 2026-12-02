@@ -90,8 +90,8 @@ test("expand migration is non-destructive and enforces dual-write consistency", 
 });
 
 test("production deploy reconciles exact values before restarting the application", () => {
-  const migrationIndex = deployScript.indexOf("npx prisma migrate deploy");
-  const reconciliationIndex = deployScript.indexOf("npm run money:reconcile:prod");
+  const migrationIndex = deployScript.indexOf("node /app/node_modules/prisma/build/index.js migrate deploy");
+  const reconciliationIndex = deployScript.indexOf("node dist/scripts/reconcile-exact-money.js");
   const restartIndex = deployScript.indexOf("restarting production containers");
 
   assert.ok(migrationIndex >= 0);

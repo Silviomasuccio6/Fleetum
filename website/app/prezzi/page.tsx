@@ -15,7 +15,7 @@ import { buildMetadata } from "../../lib/seo";
 export const metadata: Metadata = buildMetadata({
   title: "Prezzi software autonoleggio",
   description:
-    "Confronta i piani Fleetum Starter, Pro ed Enterprise. Prezzi mensili IVA inclusa e prova di 14 giorni con metodo di pagamento.",
+    "Confronta i piani Fleetum Starter, Pro ed Enterprise. Consulta i prezzi IVA inclusa e richiedi informazioni sul piano che ti interessa.",
   path: "/prezzi",
 });
 
@@ -24,7 +24,7 @@ export default function PricingPage() {
     <>
       <WebPageJsonLd
         name="Prezzi software autonoleggio Fleetum"
-        description="Confronta i piani Fleetum Starter, Pro ed Enterprise, i prezzi IVA inclusa e le condizioni della prova."
+        description="Confronta i piani Fleetum Starter, Pro ed Enterprise, i prezzi IVA inclusa e richiedi informazioni sul piano che ti interessa."
         path="/prezzi"
       />
       <JsonLd
@@ -39,7 +39,6 @@ export default function PricingPage() {
             name: plan.name,
             price: plan.price,
             priceCurrency: "EUR",
-            availability: "https://schema.org/OnlineOnly",
             url: `${publicOrigin}/prezzi`,
             priceSpecification: {
               "@type": "UnitPriceSpecification",
@@ -59,8 +58,8 @@ export default function PricingPage() {
             <span className="kicker">Starter · Pro · Enterprise</span>
             <h1>Confronta prezzi, funzioni e condizioni.</h1>
             <p>
-              Prezzi mensili IVA inclusa, confronto immediato e condizioni della
-              prova visibili prima di scegliere.
+              Confronta funzionalità e prezzi IVA inclusa, poi scegli il piano
+              per cui vuoi essere ricontattato.
             </p>
             <div className="price-preview-row">
               {plans.map((plan) => (
@@ -73,10 +72,7 @@ export default function PricingPage() {
                 >
                   <span>{plan.name}</span>
                   <strong>{plan.price} €</strong>
-                  <small>
-                    /mese ·{" "}
-                    {plan.name === "Enterprise" ? "Consulenza" : "Inizia"}
-                  </small>
+                  <small>/mese · Richiedi informazioni</small>
                 </a>
               ))}
             </div>
@@ -89,8 +85,8 @@ export default function PricingPage() {
               <span className="kicker">Prezzi IVA inclusa</span>
               <h2>Scegli il piano adatto alla tua struttura.</h2>
               <p>
-                Il trial di 14 giorni richiede un metodo di pagamento valido
-                prima dell’attivazione.
+                Scegli il piano che ti interessa e inviaci una richiesta. Ti
+                ricontatteremo per parlarne.
               </p>
             </div>
             <PricingExperience />
@@ -106,19 +102,14 @@ export default function PricingPage() {
         <section className="detail-scene activation-scene">
           <div className="detail-inner activation-layout">
             <div className="detail-heading">
-              <span className="kicker">Come si attiva</span>
-              <h2>Quattro passaggi prima di iniziare.</h2>
-              <p>
-                Confronta il piano, scegli il ciclo, inserisci i dati aziendali
-                e conferma il metodo di pagamento.
-              </p>
+              <h2>Come funziona la richiesta.</h2>
             </div>
             <div className="activation-steps">
               {[
                 ["01", "Confronta", "Livello operativo e funzioni necessarie."],
                 ["02", "Scegli", "Piano e ciclo di fatturazione."],
-                ["03", "Configura", "Dati aziendali e metodo di pagamento."],
-                ["04", "Attiva", "Trial o abbonamento vengono confermati."],
+                ["03", "Invia la richiesta", "Lascia i tuoi recapiti nel modulo."],
+                ["04", "Parla con Fleetum", "Ti ricontatteremo per approfondire."],
               ].map(([number, title, copy]) => (
                 <article key={number}>
                   <span>{number}</span>

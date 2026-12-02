@@ -160,8 +160,8 @@ test("production deploy includes the opt-in overlay in pull, both migrations and
   const composeCalls = f.calls().filter((call) => call.kind === "docker" && call.args[0] === "compose");
   assert.deepEqual(composeCalls.map((call) => call.args[7]), ["pull", "run", "run", "up"]);
   for (const call of composeCalls) assertOverlay(call, f);
-  assert.match(composeCalls[1].args.at(-1), /prisma migrate deploy/);
-  assert.match(composeCalls[2].args.at(-1), /money:reconcile:prod/);
+  assert.match(composeCalls[1].args.at(-1), /node \/app\/node_modules\/prisma\/build\/index\.js migrate deploy/);
+  assert.match(composeCalls[2].args.at(-1), /node dist\/scripts\/reconcile-exact-money\.js/);
   assert.deepEqual(f.calls().filter((call) => call.kind.startsWith("backup")).map((call) => call.kind), ["backup-postgres", "backup-uploads"]);
   assert.match(readFileSync(f.last, "utf8"), /^DEPLOY_COMPLETED_AT=/m);
 });

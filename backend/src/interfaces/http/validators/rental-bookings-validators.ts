@@ -31,6 +31,8 @@ export const rentalCustomerTypeSchema = z.enum(["PERSONA_FISICA", "PERSONA_GIURI
 
 const rentalBookingBaseSchema = z.object({
   vehicleId: z.string().trim().min(1),
+  pickupSiteId: z.string().trim().min(1).optional(),
+  returnSiteId: z.string().trim().min(1).optional(),
   customerId: z.string().trim().min(1, "Cliente obbligatorio"),
   contractRequired: z.boolean().optional(),
   customerName: optionalString,
@@ -220,7 +222,7 @@ const extraPolicyBaseSchema = z.object({
   isDefault: z.boolean().optional().default(false),
   isActive: z.boolean().optional().default(true),
   sortOrder: z.coerce.number().int().min(0).max(10000).optional().default(0),
-  tiers: z.array(extraTierSchema).optional().default([])
+  tiers: z.array(extraTierSchema).max(1000).optional().default([])
 });
 
 export const rentalPricingCreateExtraPolicySchema = extraPolicyBaseSchema.refine((input) => {
