@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@fleetum/commercial-plan-catalog": "1.0.0",
+    "@pdf-lib/fontkit": "1.1.1",
     "@prisma/client": "^6.19.3",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
