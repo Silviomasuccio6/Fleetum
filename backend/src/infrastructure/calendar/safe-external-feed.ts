@@ -13,8 +13,14 @@ export const publicCalendarFeedAddress=(address:string)=>{
   const family=isIP(address);return family===4?!blocked.check(address,"ipv4"):family===6&&globalV6.check(address,"ipv6")&&!blocked.check(address,"ipv6");
 };
 type Address={address:string;family:number};
-type RequestFactory=(url:URL,options:http.RequestOptions,callback:(response:http.IncomingMessage)=>void)=>http.ClientRequest;
-const defaults={resolve:(host:string)=>dns.lookup(host,{all:true,verbatim:true})as Promise<Address[]>,request:((url,options,callback)=>(url.protocol==="https:"?https:http).request(url,options,callback))as RequestFactory};
+type RequestFactory = (options: https.RequestOptions, callback: (response: http.IncomingMessage) => void) => http.ClientRequest;
+const request: RequestFactory = (options, callback) =>
+  (options.protocol === "https:" ? https : http).request(options, callback);
+
+const defaults = {
+  resolve: (host: string): Promise<Address[]> => dns.lookup(host, { all: true, verbatim: true }),
+  request
+};
 const error=(message:string,status=400,code="EXTERNAL_FEED_INVALID")=>new AppError(message,status,code);
 
 // Validation and connection share the same resolved address. No redirect,
@@ -28,17 +34,27 @@ export const readSafeExternalCalendarFeed=async(rawUrl:string,dependencies=defau
   const operation=(async()=>{
     let addresses:Address[];
     try{addresses=isIP(host)?[{address:host,family:isIP(host)}]:await dependencies.resolve(host);}catch{throw error("Host feed non risolvibile");}
-    if(!addresses.length||addresses.some(row=>!publicCalendarFeedAddress(row.address)||(row.family!==4&&row.family!==6)))throw error("Host feed non consentito");
+    if(!addresses.length||addresses.some(row => isIP(row.address) !== row.family || !publicCalendarFeedAddress(row.address)))throw error("Host feed non consentito");
     if(!active)throw error("Timeout download feed",504,"EXTERNAL_FEED_TIMEOUT");
     const pinned=addresses[0];
     return new Promise<string>((resolve,reject)=>{
       let settled=false;
       const fail=(failure:Error)=>{if(settled)return;settled=true;request?.destroy();reject(failure);};
-      request=dependencies.request(url,{
-        method:"GET",agent:false,family:pinned.family,
-        lookup:((_host:string,options:any,callback:any)=>options?.all?callback(null,[pinned]):callback(null,pinned.address,pinned.family))as any,
-        headers:{Accept:"text/calendar, text/plain", "User-Agent":"Fleetum-Calendar/1.0"}
-      },response=>{
+      request = dependencies.request({
+        protocol: url.protocol,
+        hostname: pinned.address,
+        port: url.port || undefined,
+        path: url.pathname + url.search,
+        servername: url.protocol === "https:" && !isIP(host) ? host : undefined,
+        method: "GET",
+        agent: false,
+        family: pinned.family,
+        headers: {
+          Host: url.host,
+          Accept: "text/calendar, text/plain",
+          "User-Agent": "Fleetum-Calendar/1.0"
+        }
+      }, response => {
         if(!active){response.destroy();return fail(error("Download feed annullato"));}
         if(!response.statusCode||response.statusCode<200||response.statusCode>=300){response.destroy();return fail(error("Risposta feed non valida",502,"EXTERNAL_FEED_RESPONSE_INVALID"));}
         const type=String(response.headers["content-type"]??"").split(";")[0].trim().toLowerCase();

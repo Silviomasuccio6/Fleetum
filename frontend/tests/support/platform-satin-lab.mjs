@@ -12,6 +12,25 @@ const token = () => {
 };
 const statuses = ['ACTIVE','TRIAL','SUSPENDED','PENDING','EXPIRED','PAST_DUE','CANCELED'];
 const plans = ['STARTER','PRO','ENTERPRISE'];
+const qaModes = ['complete','empty','large','live-unavailable','read-error','action-error','unauthorized','reset'];
+const qaPage = `<!doctype html>
+<html lang="it">
+<head><meta charset="utf-8"><title>Fleetum QA locale</title></head>
+<body>
+  <h1>Fleetum QA locale — dati sintetici</h1>
+  <p>Modalità: <span id="mode"></span></p>
+  ${qaModes.map(mode => `<a href="/qa?mode=${mode}">${mode}</a>`).join(' ')}
+  <h2>Operazioni simulate</h2>
+  <pre id="operations"></pre>
+  <script>
+    fetch('/qa-state').then(response => response.json()).then(state => {
+      document.getElementById('mode').textContent = state.mode;
+      document.getElementById('operations').textContent = JSON.stringify(state.operations, null, 2);
+    });
+  </script>
+</body>
+</html>`;
+
 const pricing = { STARTER:149, PRO:199, ENTERPRISE:249 };
 let mode = 'complete', operations = [];
 const makeTenants = () => statuses.map((status,i)=>({ id:`synthetic-${i+1}`, name:`Azienda QA ${i+1}`, company:{legalName: i===1 ? 'Noleggio QA con denominazione molto lunga e sedi operative coordinate S.r.l.' : `Noleggio QA ${i+1} S.r.l.`, tradeName:`QA ${i+1}`, vatNumber:'00000000000', email:`azienda${i+1}@fleetum.example`, phone:null, profileCompleted:i!==3, onboardingStatus:i===3?'INCOMPLETE':'COMPLETE', hasLogo:false}, owner:i===3?null:{firstName:'Titolare',lastName:`Sintetico ${i+1}`,email:`titolare${i+1}@fleetum.example`},isActive:i!==4, usersCount:i+2,vehiclesCount:20+i*4,license:{plan:plans[i%3],status,seats:i+3,expiresAt:addDays(i===1?4:40),priceMonthly:pricing[plans[i%3]],billingCycle:'monthly'}}));
@@ -34,11 +53,24 @@ const server = http.createServer(async (req,res)=>{
   const url=new URL(req.url,'http://127.0.0.1:5213');
   res.setHeader('Access-Control-Allow-Origin','http://127.0.0.1:5212');res.setHeader('Access-Control-Allow-Credentials','true');res.setHeader('Access-Control-Allow-Headers','content-type, authorization, x-idempotency-key');res.setHeader('Access-Control-Allow-Methods','GET,POST,PATCH,DELETE,OPTIONS');
   res.setHeader('Cache-Control','no-store');
+  res.setHeader('X-Content-Type-Options','nosniff');
   const send=(status,obj)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(obj));};
   if(req.method==='OPTIONS'){res.writeHead(204);res.end();return;}
-  if(url.pathname==='/qa'){
-    if(url.searchParams.has('mode')){mode=url.searchParams.get('mode');if(mode==='reset'){mode='complete';tenants=makeTenants();operations=[];}}
-    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(`<h1>Fleetum QA locale — dati sintetici</h1><p>Modalità: ${mode}</p>${['complete','empty','large','live-unavailable','read-error','action-error','unauthorized','reset'].map(m=>`<a href="/qa?mode=${m}">${m}</a> `).join('')}<h2>Operazioni simulate</h2><pre>${JSON.stringify(operations,null,2)}</pre>`);return;
+  if (url.pathname === '/qa-state') return send(200, { mode, operations });
+  if (url.pathname === '/qa') {
+    const requestedMode = url.searchParams.get('mode');
+    if (qaModes.includes(requestedMode)) {
+      if (requestedMode === 'reset') {
+        mode = 'complete';
+        tenants = makeTenants();
+        operations = [];
+      } else {
+        mode = requestedMode;
+      }
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(qaPage);
+    return;
   }
   if(!url.pathname.startsWith('/platform-api/'))return send(404,{message:'Only local synthetic Platform API supported'});
   const path=url.pathname.slice('/platform-api'.length);

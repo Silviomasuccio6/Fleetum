@@ -12,13 +12,25 @@ async function screen(width=1440,theme='light',language='it',fallback=process.en
  const context=await browser.newContext({viewport:{width,height:1000},hasTouch:width<500,reducedMotion:'reduce',locale:language==='it'?'it-IT':'en-GB'}),page=await context.newPage();
  await page.clock.install();
  page.on('pageerror',error=>{pageErrors.push(error.message);console.log('PAGEERROR',error.message)});
- await page.addInitScript(({theme,language,fallback})=>{
+ await page.addInitScript(({theme,language,fallback,fixtureUrl})=>{
   localStorage.setItem('fermi_theme_mode',theme);localStorage.setItem('fleetum-language',language);
   if(fallback)Object.defineProperty(HTMLElement.prototype,'showPopover',{configurable:true,value:undefined});
- },{theme,language,fallback});
+ },{theme,language,fallback,fixtureUrl:'/@fs'+fixture});
  await context.route('**/*',async route=>{
   const url=new URL(route.request().url());if(url.origin!==base.origin){external.push(url.origin);return route.abort();}
-  if(url.pathname==='/__notification_qa.html')return route.fulfill({contentType:'text/html',body:`<!doctype html><html lang="${language}"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>(type)=>type;window.__vite_plugin_react_preamble_installed__=true;await import(${JSON.stringify('/@fs'+fixture)});</script></body></html>`});
+  if (url.pathname === '/__notification_qa.html') return route.fulfill({
+    contentType: 'text/html',
+    body: `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+    <body><div id="root"></div><script type="module">
+    import RefreshRuntime from '/@react-refresh';
+    RefreshRuntime.injectIntoGlobalHook(window);
+    window.$RefreshReg$ = () => {};
+    window.$RefreshSig$ = () => type => type;
+    window.__vite_plugin_react_preamble_installed__ = true;
+    document.documentElement.lang = localStorage.getItem('fleetum-language') === 'en' ? 'en' : 'it';
+    await import(window.fleetumNoticeQaFixtureUrl);
+    </script></body></html>`
+  });
   if(url.pathname==='/api/__notification_qa/fail')return route.fulfill({status:503,json:{error:'SYNTHETIC_OUTCOME_UNCERTAIN',message:'Esito non confermato. Verifica lo stato della pratica.'}});
   if(url.pathname.startsWith('/api/'))throw Error(`Unexpected fixture API request: ${url.pathname}`);
   return route.continue();

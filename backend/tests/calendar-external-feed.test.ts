@@ -6,8 +6,8 @@ import {publicCalendarFeedAddress,readSafeExternalCalendarFeed} from "../src/inf
 
 const fixture=(input:{status?:number;headers?:Record<string,string>;chunks?:Buffer[]}={})=>{
   let lookups=0,requests=0;const seen:any[]=[];
-  const dependencies={resolve:async()=>{lookups++;return[{address:"8.8.8.8",family:4}];},request:(url:URL,options:any,callback:any)=>{
-    requests++;seen.push({url,options});const request=new EventEmitter()as any;request.destroy=()=>request;request.end=()=>{
+  const dependencies={resolve:async()=>{lookups++;return[{address:"8.8.8.8",family:4}];},request:(options:any,callback:any)=>{
+    requests++;seen.push(options);const request=new EventEmitter()as any;request.destroy=()=>request;request.end=()=>{
       queueMicrotask(()=>{const response=Readable.from(input.chunks??[Buffer.from("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n")])as any;response.statusCode=input.status??200;response.headers=input.headers??{"content-type":"text/calendar"};callback(response);});
     };return request;
   }};
@@ -19,9 +19,15 @@ describe("external calendar feed transport",()=>{
     for(const address of["8.8.8.8","1.1.1.1","2001:4860:4860::8888"])assert.equal(publicCalendarFeedAddress(address),true,address);
   });
   it("pins the validated address while retaining the original HTTPS host",async()=>{
-    const h=fixture();assert.match(await readSafeExternalCalendarFeed("https://calendar.example.invalid/feed.ics",h.dependencies),/BEGIN:VCALENDAR/);
-    assert.deepEqual(h.state(),{lookups:1,requests:1});const request=h.seen[0];assert.equal(request.url.hostname,"calendar.example.invalid");assert.equal(request.options.agent,false);
-    let result:any;request.options.lookup("rebound-host",{all:true},(_error:any,addresses:any)=>result=addresses);assert.deepEqual(result,[{address:"8.8.8.8",family:4}]);
+    const h = fixture();
+    assert.match(await readSafeExternalCalendarFeed("https://calendar.example.invalid/feed.ics?view=team", h.dependencies), /BEGIN:VCALENDAR/);
+    assert.deepEqual(h.state(), { lookups: 1, requests: 1 });
+    const request = h.seen[0];
+    assert.equal(request.hostname, "8.8.8.8");
+    assert.equal(request.servername, "calendar.example.invalid");
+    assert.equal(request.headers.Host, "calendar.example.invalid");
+    assert.equal(request.path, "/feed.ics?view=team");
+    assert.equal(request.agent, false);
   });
   it("rejects mixed public/private DNS answers before opening a connection",async()=>{
     const h=fixture();h.dependencies.resolve=async()=>[{address:"8.8.8.8",family:4},{address:"127.0.0.1",family:4}];

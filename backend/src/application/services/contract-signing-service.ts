@@ -24,6 +24,13 @@ type Receipt={provider:"resend";id:string};
 const unavailable=()=>new AppError("Richiesta di firma non disponibile o scaduta",410,"CONTRACT_SIGNING_NOT_AVAILABLE");
 const envelopeContext=(row:ContractSigningRequest,queueId:string,purpose:Purpose,generation:number)=>`${row.tenantId}/${row.id}/${queueId}/${purpose}/${generation}`;
 const queueType=(purpose:Purpose)=>`CONTRACT_SIGNING_${purpose}`;
+const validSignerEmail = (email: string) => {
+  if (email.length > 254 || /\s/.test(email)) return false;
+  const at = email.indexOf("@");
+  if (at <= 0 || at !== email.lastIndexOf("@")) return false;
+  const separator = email.indexOf(".", at + 2);
+  return separator !== -1 && separator < email.length - 1;
+};
 const maskEmail=(value:string)=>{const [local,domain]=value.split("@");return `${local.slice(0,1)}***@${domain}`;};
 class SigningReplay extends Error {constructor(readonly requestId:string){super("SIGNING_REPLAY");}}
 export const signingConfigured=()=>/^[a-f0-9]{64}$/i.test(env.CONTRACT_SIGNING_KEY);
@@ -68,7 +75,7 @@ export class ContractSigningService {
   const method=input.method??"EMAIL_OTP";
   if(method==="EMAIL_OTP"&&!signingEmailConfigured())throw new AppError("Il servizio di firma email non è configurato.",503,"CONTRACT_SIGNING_EMAIL_UNAVAILABLE");
   const recipient=method==="IN_PERSON"?"":(input.recipient??source.recipient).trim().toLowerCase();
-  if(method==="EMAIL_OTP"&&(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)||recipient.length>254))throw new AppError("Inserisci un’email valida per il firmatario",422,"CONTRACT_SIGNER_EMAIL_REQUIRED");
+  if(method==="EMAIL_OTP"&&!validSignerEmail(recipient))throw new AppError("Inserisci un’email valida per il firmatario",422,"CONTRACT_SIGNER_EMAIL_REQUIRED");
   const requestHash=signingHash(stableSigningJson({tenantId,bookingId,userId,recipient,method,contractRevision:source.contract.documentRevision}));
   const replayHashes=[requestHash,...(method==='EMAIL_OTP'&&source.contract.documentRevision===0?[signingHash(stableSigningJson({tenantId,bookingId,userId,recipient})),signingHash(stableSigningJson({tenantId,bookingId,userId,recipient,method}))]:[])];
   const previous=await prisma.contractSigningRequest.findUnique({where:{tenantId_idempotencyKey:{tenantId,idempotencyKey:input.idempotencyKey}}});

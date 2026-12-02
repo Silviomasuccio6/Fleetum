@@ -104,6 +104,15 @@ const GOOGLE_CALENDAR_OAUTH_TIMEOUT_MS = 12000;
 const GOOGLE_CALENDAR_APP_SOURCE = "gestione-fermi-google-calendar";
 const GOOGLE_SYNC_MARKER_PREFIX = "[GF_GCAL_ID:";
 const APPLE_SYNC_MARKER_PREFIX = "[GF_ACAL_UID:";
+
+const removeSyncMarkers = (description: string, prefix: string) =>
+  description.split(/(?<=[\]\r\n])/).map(segment => {
+    const start = segment.indexOf(prefix);
+    if (!segment.endsWith("]") || start < 0 || start + prefix.length >= segment.length - 1) {
+      return segment;
+    }
+    return segment.slice(0, start);
+  }).join("");
 const EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 const PHONE_RE = /\+?\d[\d\s().-]{6,}\d/g;
 
@@ -323,9 +332,10 @@ export class StoppagesController {
 
     const googleEventId = this.getMarkedValue(raw, GOOGLE_SYNC_MARKER_PREFIX);
     const appleUid = this.getMarkedValue(raw, APPLE_SYNC_MARKER_PREFIX);
-    const cleanDescription = raw
-      .replace(/\[GF_GCAL_ID:[^\]\r\n]+\]/g, "")
-      .replace(/\[GF_ACAL_UID:[^\]\r\n]+\]/g, "")
+    const cleanDescription = removeSyncMarkers(
+      removeSyncMarkers(raw, GOOGLE_SYNC_MARKER_PREFIX),
+      APPLE_SYNC_MARKER_PREFIX
+    )
       .replace(/\n{3,}/g, "\n\n")
       .trim();
 
