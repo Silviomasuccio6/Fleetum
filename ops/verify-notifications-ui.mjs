@@ -14,6 +14,7 @@ async function screen(width=1440,theme='light',language='it',fallback=process.en
  page.on('pageerror',error=>{pageErrors.push(error.message);console.log('PAGEERROR',error.message)});
  await page.addInitScript(({theme,language,fallback,fixtureUrl})=>{
   localStorage.setItem('fermi_theme_mode',theme);localStorage.setItem('fleetum-language',language);
+  window.fleetumNoticeQaFixtureUrl = fixtureUrl;
   if(fallback)Object.defineProperty(HTMLElement.prototype,'showPopover',{configurable:true,value:undefined});
  },{theme,language,fallback,fixtureUrl:'/@fs'+fixture});
  await context.route('**/*',async route=>{
