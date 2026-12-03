@@ -52,13 +52,16 @@ const getAllowedOrigins = (corsOrigin: string, localOrigins: string[]) => {
   const configuredOrigins = corsOrigin
     .split(",")
     .map((origin) => origin.trim())
-    .filter(Boolean)
-    .flatMap(expandOriginVariants);
+    .filter(Boolean);
+  // A single origin retains the historical www alias. An explicit list is exact.
+  const allowedOrigins = configuredOrigins.length === 1
+    ? expandOriginVariants(configuredOrigins[0])
+    : configuredOrigins;
 
   return Array.from(
     new Set(
       [
-        ...configuredOrigins,
+        ...allowedOrigins,
         ...devOrigins
       ].filter(Boolean)
     )
