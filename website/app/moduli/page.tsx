@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { Breadcrumbs } from "../../components/breadcrumbs";
-import { PageCta, SiteFooter, SiteHeader } from "../../components/site-chrome";
+import { Arrow, PageCta, SiteFooter, SiteHeader } from "../../components/site-chrome";
 import { WebPageJsonLd } from "../../components/web-page-json-ld";
-import { modules } from "../../lib/site-data";
+import { modules, moduleSolutionHrefs } from "../../lib/site-data";
 import { buildMetadata } from "../../lib/seo";
 
 export const metadata: Metadata = buildMetadata({
@@ -51,6 +51,11 @@ export default function ModulesPage() {
                   <h2>{module.name}</h2>
                   <p>{module.detail}</p>
                   <strong>{module.copy}</strong>
+                  {moduleSolutionHrefs[module.number] && (
+                    <a className="module-detail-link" href={moduleSolutionHrefs[module.number]} aria-label={`Approfondisci ${module.name}`}>
+                      Approfondisci <Arrow />
+                    </a>
+                  )}
                 </div>
               </article>
             ))}

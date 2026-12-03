@@ -164,6 +164,18 @@ test("keeps application access on the existing Fleetum SPA", async () => {
 
   assert.match(accessPage, /href="https:\/\/fleetum\.it\/login"/);
   assert.match(siteData, /https:\/\/fleetum\.it\/login/);
+  const pages = await Promise.all(
+    [...publicRoutes.map(routeHtml), path.join(outRoot, "404.html")].map((page) =>
+      readFile(page, "utf8"),
+    ),
+  );
+  for (const html of pages) {
+    const header = html.match(/<header class="site-header">[\s\S]*?<\/header>/)?.[0];
+    assert.ok(header);
+    const login = header.match(/<a [^>]+data-track="login_click"[^>]+data-location="header"[^>]*>Accedi<\/a>/g);
+    assert.equal(login?.length, 1);
+    assert.match(login[0], /href="https:\/\/fleetum\.it\/login"/);
+  }
   const marketingRoutes = caddyfile.match(
     /@marketing \{[\s\S]*?handle @marketing/,
   )?.[0];

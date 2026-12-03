@@ -40,6 +40,17 @@ function fieldValue(form: FormData, name: string) {
   return String(form.get(name) ?? "").trim();
 }
 
+function focusFirstError(form: HTMLFormElement, errors: FormErrors) {
+  const firstField = Object.keys(errors)[0];
+  if (!firstField) return false;
+
+  requestAnimationFrame(() => {
+    const control = form.elements.namedItem(firstField);
+    if (control instanceof HTMLElement) control.focus();
+  });
+  return true;
+}
+
 function subscribeToLocationChange(onStoreChange: () => void) {
   window.addEventListener("popstate", onStoreChange);
   return () => window.removeEventListener("popstate", onStoreChange);
@@ -149,7 +160,7 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
     if (step === 1) {
       const nextErrors = validateFirstStep(form);
       setErrors(nextErrors);
-      if (Object.keys(nextErrors).length > 0) return;
+      if (focusFirstError(currentForm, nextErrors)) return;
 
       setStep(2);
       trackPublicEvent("form_step_complete", {
@@ -166,13 +177,13 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
       return;
     }
 
-    const nextErrors = {
-      ...validateFirstStep(form),
-      ...validateSecondStep(form),
-    };
+    const firstStepErrors = validateFirstStep(form);
+    const firstStepIsInvalid = Object.keys(firstStepErrors).length > 0;
+    const nextErrors = firstStepIsInvalid ? firstStepErrors : validateSecondStep(form);
+    if (firstStepIsInvalid) setStep(1);
     setErrors(nextErrors);
     setSaveError("");
-    if (Object.keys(nextErrors).length > 0) return;
+    if (focusFirstError(currentForm, nextErrors)) return;
 
     const submittedSummary: SubmittedDemoRequest = {
       company: fieldValue(form, "company"),

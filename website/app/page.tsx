@@ -6,7 +6,7 @@ import {
   SiteHeader,
 } from "../components/site-chrome";
 import { WebPageJsonLd } from "../components/web-page-json-ld";
-import { faqs, plans, publicOrigin } from "../lib/site-data";
+import { faqs, moduleSolutionHrefs, plans, publicOrigin } from "../lib/site-data";
 
 const frictionPoints = [
   {
@@ -179,6 +179,7 @@ export default function Home() {
                   href="/tour"
                   data-track="hero_cta_click"
                   data-location="home_hero"
+                  data-target="tour"
                 >
                   Guarda la demo di 90 secondi <Arrow />
                 </a>
@@ -187,6 +188,7 @@ export default function Home() {
                   href="/prezzi#roi"
                   data-track="hero_cta_click"
                   data-location="home_hero_roi"
+                  data-target="roi"
                 >
                   Calcola il tuo risparmio
                 </a>
@@ -431,7 +433,11 @@ export default function Home() {
                   <span>{number}</span>
                   <h3>{name}</h3>
                   <p>{copy}</p>
-                  <i aria-hidden="true">↗</i>
+                  {moduleSolutionHrefs[number] && (
+                    <a className="module-detail-link" href={moduleSolutionHrefs[number]} aria-label={`Approfondisci ${name}`}>
+                      Approfondisci <Arrow />
+                    </a>
+                  )}
                 </article>
               ))}
             </div>
@@ -635,10 +641,10 @@ export default function Home() {
               booking, contratti e controlli quotidiani.
             </p>
             <div className="final-actions">
-              <a className="button button-primary" href="/tour">
+              <a className="button button-primary" href="/tour" data-track="hero_cta_click" data-location="home_final" data-target="tour">
                 Guarda la demo interattiva <Arrow />
               </a>
-              <a className="button button-ghost" href="/demo">
+              <a className="button button-ghost" href="/demo" data-track="hero_cta_click" data-location="home_final" data-target="demo">
                 Prenota demo 20 min
               </a>
             </div>

@@ -32,7 +32,7 @@ export default function DemoPage() {
                 Chiedi informazioni su un piano o richiedi una demo
                 personalizzata di 20 minuti.
               </p>
-              <a className="demo-tour-link" href="/tour">
+              <a className="demo-tour-link" href="/tour" data-track="hero_cta_click" data-location="demo_intro" data-target="tour">
                 Preferisci vedere prima il prodotto? Apri la demo interattiva.
               </a>
               <div className="demo-steps">

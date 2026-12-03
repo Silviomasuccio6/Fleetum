@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element -- Fleetum logo files are pre-optimized WebP assets with intrinsic dimensions. */
 import { MobileStickyCta, SiteNavigation } from "./site-navigation";
+import { appLoginUrl } from "../lib/site-data";
 
 export function Arrow() {
   return <span aria-hidden="true">↗</span>;
@@ -25,22 +26,8 @@ export function SiteHeader() {
 
         <SiteNavigation />
 
-        <div className="header-actions">
-          <a className="login-link" href="/accesso">
-            Accedi
-          </a>
-          <a
-            className="button button-small"
-            href="/demo"
-            data-track="hero_cta_click"
-            data-location="header"
-          >
-            Prenota demo 20 min <Arrow />
-          </a>
-        </div>
       </header>
       <MobileStickyCta />
-
     </>
   );
 }
@@ -60,7 +47,7 @@ export function SiteFooter() {
             Gestionale per booking, contratti, flotta e redditività degli
             autonoleggi.
           </p>
-          <a className="inline-link" href="/tour">
+          <a className="inline-link" href="/tour" data-track="hero_cta_click" data-location="footer_brand" data-target="tour">
             Guarda la demo interattiva <Arrow />
           </a>
         </div>
@@ -86,9 +73,9 @@ export function SiteFooter() {
         <div className="footer-column">
           <strong>Fleetum</strong>
           <a href="/chi-siamo">Chi siamo</a>
-          <a href="/tour">Demo interattiva</a>
-          <a href="/demo">Richiedi demo</a>
-          <a href="/accesso">Accedi</a>
+          <a href="/tour" data-track="hero_cta_click" data-location="footer" data-target="tour">Demo interattiva</a>
+          <a href="/demo" data-track="hero_cta_click" data-location="footer" data-target="demo">Richiedi demo</a>
+          <a href={appLoginUrl} rel="noreferrer" data-track="login_click" data-location="footer">Accedi</a>
         </div>
 
         <div className="footer-column">
@@ -122,10 +109,10 @@ export function PageCta({
         <h2>{title}</h2>
         <p>{copy}</p>
         <div className="hero-actions">
-          <a className="button button-primary" href="/tour">
+          <a className="button button-primary" href="/tour" data-track="hero_cta_click" data-location="page_cta" data-target="tour">
             Guarda la demo di 90 secondi <Arrow />
           </a>
-          <a className="button button-ghost" href="/demo">
+          <a className="button button-ghost" href="/demo" data-track="hero_cta_click" data-location="page_cta" data-target="demo">
             Prenota demo 20 min
           </a>
         </div>

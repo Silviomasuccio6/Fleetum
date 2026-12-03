@@ -128,6 +128,13 @@ export const modules = [
   },
 ];
 
+export const moduleSolutionHrefs: Partial<Record<string, string>> = {
+  "01": "/booking-noleggi",
+  "02": "/contratti-digitali",
+  "04": "/gestionale-flotta",
+  "05": "/scadenze-manutenzione",
+};
+
 export const annualDiscountPercent = ANNUAL_DISCOUNT_PERCENT;
 
 export const plans = [

@@ -179,14 +179,18 @@ function KpiView() {
 
 export function ProductTour() {
   const [activeIndex, setActiveIndex] = useState(0);
+  const started = useRef(false);
   const completed = useRef(false);
   const step = tourSteps[activeIndex];
 
   useEffect(() => {
+    if (started.current) return;
+    started.current = true;
     trackPublicEvent("product_tour_start");
   }, []);
 
   function selectStep(index: number) {
+    if (index === activeIndex) return;
     setActiveIndex(index);
     trackPublicEvent("product_tour_step", {
       step: tourSteps[index].id,
@@ -263,6 +267,7 @@ export function ProductTour() {
                 href="/demo"
                 data-track="hero_cta_click"
                 data-location="tour_complete"
+                data-target="demo"
               >
                 Prenota demo 20 min <Arrow />
               </a>

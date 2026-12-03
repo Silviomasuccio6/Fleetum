@@ -260,10 +260,10 @@ const publicDemoIdempotencyKey = (req: Request) => {
 export const handlePublicDemoRequest = async (req: Request, res: Response) => {
   const input = publicDemoRequestSchema.parse(req.body);
   const idempotencyKey = publicDemoIdempotencyKey(req);
+  const lockKey = `fleetum:public-demo:${idempotencyKey}`;
   const requestHash = crypto.createHash("sha256").update(JSON.stringify(input)).digest("hex");
   const recipient = demoLeadRecipient();
   const enqueued = await prisma.$transaction(async (tx) => {
-    const lockKey = `fleetum:public-demo:${idempotencyKey}`;
     await tx.$queryRaw<Array<{ locked: string }>>`
       SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))::text AS locked
     `;
@@ -317,14 +317,6 @@ export const handlePublicDemoRequest = async (req: Request, res: Response) => {
         requestHash
       }
     });
-    const analyticsEvent = buildConsentedDemoAnalyticsEvent({
-      input,
-      leadId: lead.id,
-      ip: req.ip,
-      userAgent: String(req.headers["user-agent"] ?? "")
-    });
-    if (analyticsEvent) await tx.websiteEvent.create({ data: analyticsEvent });
-
     const body = [
       "Nuova richiesta demo Fleetum",
       `Azienda: ${input.companyName}`,
@@ -380,6 +372,29 @@ export const handlePublicDemoRequest = async (req: Request, res: Response) => {
       502,
       "DEMO_EMAIL_FAILED"
     );
+  }
+
+  const analyticsEvent = buildConsentedDemoAnalyticsEvent({
+    input,
+    leadId: lead.id,
+    ip: req.ip,
+    userAgent: String(req.headers["user-agent"] ?? "")
+  });
+  if (analyticsEvent) {
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw<Array<{ locked: string }>>`
+        SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))::text AS locked
+      `;
+      // Older releases assigned a generated ID, so deduplicate by the lead reference.
+      const existing = await tx.websiteEvent.findFirst({
+        where: {
+          eventType: "DEMO_FORM_SUBMIT",
+          metadata: { path: ["leadId"], equals: lead.id }
+        },
+        select: { id: true }
+      });
+      if (!existing) await tx.websiteEvent.create({ data: analyticsEvent });
+    });
   }
 
   const emailMeta = (processed.meta ?? {}) as Record<string, unknown>;
