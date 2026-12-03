@@ -7,7 +7,7 @@ import {
 } from "../lib/public-analytics";
 
 function eventNameForPath(pathname: string): FleetumEventName {
-  return pathname === "/prezzi" ? "pricing_view" : "page_view";
+  return pathname.replace(/\/+$/, "") === "/prezzi" ? "pricing_view" : "page_view";
 }
 
 export function PublicAnalytics() {
@@ -21,6 +21,7 @@ export function PublicAnalytics() {
     }
 
     function trackClick(event: MouseEvent) {
+      if (event.defaultPrevented) return;
       const target = event.target;
       if (!(target instanceof Element)) return;
       const tracked = target.closest<HTMLElement>("[data-track]");

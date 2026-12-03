@@ -18,6 +18,7 @@ export function CookiePreferences() {
   const [hasSavedPreferences, setHasSavedPreferences] = useState(false);
   const [isCustomizing, setIsCustomizing] = useState(false);
   const [analytics, setAnalytics] = useState(false);
+  const [draftAnalytics, setDraftAnalytics] = useState(false);
   const dialogRef = useRef<HTMLElement>(null);
   const returnFocusRef = useRef<"banner" | "trigger">("banner");
 
@@ -49,6 +50,8 @@ export function CookiePreferences() {
 
     function handleDialogKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
         setIsCustomizing(false);
         return;
       }
@@ -78,17 +81,20 @@ export function CookiePreferences() {
       document.body.style.overflow = previousOverflow;
       const returnFocusTarget = returnFocusRef.current;
       queueMicrotask(() => {
-        document
-          .querySelector<HTMLButtonElement>(
-            `[data-cookie-return-focus="${returnFocusTarget}"]`,
-          )
-          ?.focus();
+        const origin = document.querySelector<HTMLButtonElement>(
+          `[data-cookie-return-focus="${returnFocusTarget}"]`,
+        );
+        const trigger = document.querySelector<HTMLButtonElement>(
+          '[data-cookie-return-focus="trigger"]',
+        );
+        (origin ?? trigger)?.focus();
       });
     };
   }, [isCustomizing]);
 
   function openPreferences(source: "banner" | "trigger") {
     returnFocusRef.current = source;
+    setDraftAnalytics(analytics);
     setIsCustomizing(true);
   }
 
@@ -177,6 +183,7 @@ export function CookiePreferences() {
               Le statistiche first-party Fleetum vengono inviate solo dopo il
               consenso e usano identificatori pseudonimi. La scelta viene
               memorizzata in questo browser.
+              {" "}<a href="/cookie">Leggi la Cookie Policy</a>
             </p>
             <div className="cookie-options">
               <label>
@@ -195,8 +202,8 @@ export function CookiePreferences() {
                 </span>
                 <input
                   type="checkbox"
-                  checked={analytics}
-                  onChange={(event) => setAnalytics(event.target.checked)}
+                  checked={draftAnalytics}
+                  onChange={(event) => setDraftAnalytics(event.target.checked)}
                 />
               </label>
               <label aria-disabled="true">
@@ -212,15 +219,13 @@ export function CookiePreferences() {
               </label>
             </div>
             <div className="cookie-actions">
-              {hasSavedPreferences && (
-                <button type="button" onClick={() => setIsCustomizing(false)}>
-                  Annulla
-                </button>
-              )}
+              <button type="button" onClick={() => setIsCustomizing(false)}>
+                Annulla
+              </button>
               <button
                 className="cookie-accept"
                 type="button"
-                onClick={() => save(analytics, false)}
+                onClick={() => save(draftAnalytics, false)}
               >
                 Salva preferenze
               </button>
@@ -229,10 +234,10 @@ export function CookiePreferences() {
         </div>
       )}
 
-      {hasSavedPreferences && !isCustomizing && (
+      {!isCustomizing && (
         <button
           data-cookie-return-focus="trigger"
-          className="cookie-preferences-trigger"
+          className={`cookie-preferences-trigger${hasSavedPreferences ? "" : " cookie-preferences-first-visit"}`}
           type="button"
           onClick={() => openPreferences("trigger")}
         >

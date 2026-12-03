@@ -34,7 +34,12 @@ describe("email command outbox atomicity", () => {
 
   after(async () => {
     await prisma.websiteEvent.deleteMany({
-      where: { visitorId: privacyHash(`${runId}-visitor`) }
+      where: {
+        OR: [
+          { visitorId: privacyHash(`${runId}-visitor`) },
+          { visitorId: privacyHash(`${runId}-retry-visitor`) }
+        ]
+      }
     });
     await prisma.demoLead.deleteMany({ where: { source: runId } });
     const tenants = await prisma.tenant.findMany({
@@ -255,6 +260,30 @@ describe("email command outbox atomicity", () => {
       assert.equal(await prisma.emailQueue.count({ where: { id: lead.emailQueueId! } }), 1);
       assert.equal(await prisma.websiteEvent.count({ where: { visitorId: privacyHash(`${runId}-visitor`) } }), 1);
       assert.ok(first.headers["Idempotency-Replayed"] === "true" || second.headers["Idempotency-Replayed"] === "true");
+
+      const retryVisitor = `${runId}-retry-visitor`;
+      const retryRequest = {
+        ...request,
+        headers: { ...request.headers, "x-idempotency-key": `demo-retry-${runId}` },
+        body: { ...body, visitorId: retryVisitor }
+      };
+      (emailQueueCronService as any).processPending = async (_now: Date, options: { ids: string[] }) => {
+        await prisma.emailQueue.update({ where: { id: options.ids[0] }, data: { status: "FAILED" } });
+        return { processed: 1 };
+      };
+      await assert.rejects(() => handlePublicDemoRequest(retryRequest, response() as any),
+        (error: unknown) => error instanceof AppError && error.code === "DEMO_EMAIL_FAILED");
+      const retryEvents = { visitorId: privacyHash(retryVisitor) };
+      assert.equal(await prisma.websiteEvent.count({ where: retryEvents }), 0);
+
+      (emailQueueCronService as any).processPending = async (_now: Date, options: { ids: string[] }) => {
+        await prisma.emailQueue.update({ where: { id: options.ids[0] }, data: { status: "SENT" } });
+        return { processed: 1 };
+      };
+      const retryResponses = [response(), response()];
+      await Promise.all(retryResponses.map(result => handlePublicDemoRequest(retryRequest, result as any)));
+      assert.ok(retryResponses.every(result => result.statusCode === 202));
+      assert.equal(await prisma.websiteEvent.count({ where: retryEvents }), 1);
 
       await assert.rejects(
         () => handlePublicDemoRequest({ ...request, body: { ...body, companyName: "Payload diverso" } }, response() as any),

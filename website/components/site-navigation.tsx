@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { primaryNav, type PrimaryNavItem } from "../lib/site-data";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { appLoginUrl, primaryNav, type PrimaryNavItem } from "../lib/site-data";
 
 function subscribeToPathname(onChange: () => void) {
   window.addEventListener("popstate", onChange);
@@ -9,7 +9,7 @@ function subscribeToPathname(onChange: () => void) {
 }
 
 function getPathname() {
-  return window.location.pathname;
+  return window.location.pathname.replace(/\/+$/, "") || "/";
 }
 
 function isCurrentPath(pathname: string, item: PrimaryNavItem) {
@@ -31,12 +31,15 @@ export function SiteNavigation() {
     () => "",
   );
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!menuOpen) return;
 
     function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") setMenuOpen(false);
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      setMenuOpen(false);
+      menuButtonRef.current?.focus();
     }
 
     window.addEventListener("keydown", closeOnEscape);
@@ -57,15 +60,36 @@ export function SiteNavigation() {
         ))}
       </nav>
 
-      <button
-        className="mobile-menu-button"
-        type="button"
-        aria-expanded={menuOpen}
-        aria-controls="mobile-menu"
-        onClick={() => setMenuOpen((current) => !current)}
-      >
-        {menuOpen ? "Chiudi" : "Menu"}
-      </button>
+      <div className="header-actions">
+        <a
+          className="button button-small button-ghost login-link"
+          href={appLoginUrl}
+          rel="noreferrer"
+          data-track="login_click"
+          data-location="header"
+        >
+          Accedi
+        </a>
+        <a
+          className="button button-small button-primary header-demo"
+          href="/demo"
+          data-track="hero_cta_click"
+          data-location="header"
+          data-target="demo"
+        >
+          Prenota demo 20 min <span aria-hidden="true">↗</span>
+        </a>
+        <button
+          ref={menuButtonRef}
+          className="mobile-menu-button"
+          type="button"
+          aria-expanded={menuOpen}
+          aria-controls="mobile-menu"
+          onClick={() => setMenuOpen((current) => !current)}
+        >
+          {menuOpen ? "Chiudi" : "Menu"}
+        </button>
+      </div>
 
       <nav
         className={menuOpen ? "mobile-menu is-open" : "mobile-menu"}
@@ -84,15 +108,20 @@ export function SiteNavigation() {
           </a>
         ))}
         <a
-          href="/accesso"
-          aria-current={pathname === "/accesso" ? "page" : undefined}
+          href={appLoginUrl}
+          rel="noreferrer"
+          data-track="login_click"
+          data-location="mobile_menu"
           onClick={() => setMenuOpen(false)}
         >
           <span>Accedi</span>
-          <small>Passa dall’area pubblica al gestionale</small>
+          <small>Apri il gestionale Fleetum</small>
         </a>
         <a
           href="/demo"
+          data-track="hero_cta_click"
+          data-location="mobile_menu"
+          data-target="demo"
           aria-current={pathname === "/demo" ? "page" : undefined}
           onClick={() => setMenuOpen(false)}
         >
@@ -102,6 +131,9 @@ export function SiteNavigation() {
         <a
           className="mobile-menu-demo"
           href="/tour"
+          data-track="hero_cta_click"
+          data-location="mobile_menu"
+          data-target="tour"
           aria-current={pathname === "/tour" ? "page" : undefined}
           onClick={() => setMenuOpen(false)}
         >
@@ -144,6 +176,7 @@ export function MobileStickyCta() {
       href="/tour"
       data-track="hero_cta_click"
       data-location="mobile_sticky"
+      data-target="tour"
       aria-hidden={!isVisible}
       tabIndex={isVisible ? 0 : -1}
     >

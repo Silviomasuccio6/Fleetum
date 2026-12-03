@@ -138,6 +138,7 @@ export function RoiCalculator() {
               href="/demo?intent=roi"
               data-track="hero_cta_click"
               data-location="roi_result"
+              data-target="demo"
             >
               Valuta lo scenario sul tuo flusso <Arrow />
             </a>

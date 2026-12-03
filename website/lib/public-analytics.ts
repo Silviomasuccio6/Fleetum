@@ -9,6 +9,7 @@ import {
 export type FleetumEventName =
   | "page_view"
   | "hero_cta_click"
+  | "login_click"
   | "product_tour_start"
   | "product_tour_step"
   | "product_tour_complete"
@@ -27,7 +28,10 @@ type PublicAnalyticsEventType =
   | "DEMO_FORM_VIEW"
   | "PRICING_VIEW";
 
-let pendingPageView: EventMetadata | undefined;
+let pendingPageView: {
+  name: "page_view" | "pricing_view";
+  metadata?: EventMetadata;
+} | undefined;
 let consentListenerBound = false;
 let lastPageFingerprint = "";
 let lastPageViewAt = 0;
@@ -93,7 +97,7 @@ function bindConsentListener() {
     if (!pendingPageView || !hasAnalyticsConsent()) return;
     const queued = pendingPageView;
     pendingPageView = undefined;
-    sendPublicEvent("page_view", queued);
+    trackPublicEvent(queued.name, queued.metadata);
   });
 }
 
@@ -109,8 +113,8 @@ export function trackPublicEvent(
   }
 
   if (!hasAnalyticsConsent()) {
-    if (eventName === "page_view") {
-      pendingPageView = metadata ?? {};
+    if (eventName === "page_view" || eventName === "pricing_view") {
+      pendingPageView = { name: eventName, metadata };
       bindConsentListener();
     }
     return;

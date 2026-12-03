@@ -44,6 +44,8 @@ export default function AccessPage() {
                 className="button button-primary"
                 href={appLoginUrl}
                 rel="noreferrer"
+                data-track="login_click"
+                data-location="access_intro"
               >
                 Vai al login del gestionale <Arrow />
               </a>
@@ -70,7 +72,7 @@ export default function AccessPage() {
                   Usa l’area riservata esterna con le credenziali del tuo
                   workspace.
                 </p>
-                <a href={appLoginUrl} rel="noreferrer">
+                <a href={appLoginUrl} rel="noreferrer" data-track="login_click" data-location="access_paths">
                   Apri il login <Arrow />
                 </a>
               </article>
