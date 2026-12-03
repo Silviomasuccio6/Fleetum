@@ -26,7 +26,14 @@
 	}
 }
 
+(marketing_paths) {
+	@marketing {
+		path / /accesso /accesso/* /booking-noleggi /booking-noleggi/* /chi-siamo /chi-siamo/* /come-funziona /come-funziona/* /contratti-digitali /contratti-digitali/* /cookie /cookie/* /demo /demo/* /dpa /dpa/* /gestionale-flotta /gestionale-flotta/* /moduli /moduli/* /prezzi /prezzi/* /privacy /privacy/* /prodotto /prodotto/* /scadenze-manutenzione /scadenze-manutenzione/* /sicurezza /sicurezza/* /soluzioni /soluzioni/* /termini /termini/* /tour /tour/* /robots.txt /sitemap.xml /llms.txt
+	}
+}
+
 fleetum.it, www.fleetum.it {
+	import marketing_paths
 	import security_headers
 	import frontend_cache_headers
 	import secure_error_responses
@@ -68,9 +75,6 @@ fleetum.it, www.fleetum.it {
 			file_server
 		}
 
-		@marketing {
-			path / /accesso /accesso/* /booking-noleggi /booking-noleggi/* /chi-siamo /chi-siamo/* /come-funziona /come-funziona/* /contratti-digitali /contratti-digitali/* /cookie /cookie/* /demo /demo/* /dpa /dpa/* /gestionale-flotta /gestionale-flotta/* /moduli /moduli/* /prezzi /prezzi/* /privacy /privacy/* /prodotto /prodotto/* /scadenze-manutenzione /scadenze-manutenzione/* /sicurezza /sicurezza/* /soluzioni /soluzioni/* /termini /termini/* /tour /tour/* /robots.txt /sitemap.xml /llms.txt
-		}
 		handle @marketing {
 			root * /srv/fleetum-website
 			try_files {path} {path}/index.html /404.html
@@ -82,6 +86,58 @@ fleetum.it, www.fleetum.it {
 			header X-Robots-Tag "noindex, nofollow, noarchive"
 			root * /srv/fleetum
 			try_files {path} /spa.html
+			file_server
+		}
+	}
+}
+
+app.fleetum.it {
+	import marketing_paths
+	import security_headers
+	import secure_error_responses
+	encode zstd gzip
+	header X-Robots-Tag "noindex, nofollow, noarchive"
+
+	route {
+		handle / {
+			header Cache-Control "no-store"
+			redir https://app.fleetum.it/dashboard 302
+		}
+
+		# Signing checks the current APP_URL origin. Move this route with APP_URL.
+		handle /firma-contratto {
+			header Cache-Control "no-store"
+			redir https://fleetum.it{uri} 302
+		}
+
+		handle /robots.txt {
+			respond "User-agent: *
+Allow: /" 200
+		}
+
+		@tenant_assets path /assets/* /brand/* /media/* /data/* /favicon.ico /site.webmanifest /workspace-startup.css /workspace-appearance.js
+		handle @tenant_assets {
+			root * /srv/fleetum
+			file_server
+		}
+
+		@other_services path /api /api/* /platform-api /platform-api/* /platform.html /_next/* /sitemap.xml /llms.txt
+		handle @other_services {
+			respond 404
+		}
+
+		@marketing_aliases path /software-autonoleggio /software-rent-a-car /contratti-noleggio-digitali /report-redditivita-veicolo
+		redir @marketing_aliases https://fleetum.it{uri} 302
+
+		handle @marketing {
+			header Cache-Control "no-store"
+			redir https://fleetum.it{uri} 302
+		}
+
+		handle {
+			header Cache-Control "no-cache"
+			root * /srv/fleetum
+			rewrite * /spa.html
 			file_server
 		}
 	}
