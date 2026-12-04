@@ -238,6 +238,54 @@ try {
     await writeFile(`${output}/accessibility.json`, JSON.stringify(accessibility, null, 2));
     assert.equal(accessibility.reduce((sum, audit) => sum + audit.violations.length, 0), 0, "See accessibility.json for exact nodes; automated rules do not establish full compliance.");
   });
+  await check("Calendar day numbers stay centered, including selected days and two-digit dates", async () => {
+    const assertCentered = async (badge, expectedDay) => {
+      await badge.waitFor();
+      const position = await badge.evaluate((element) => {
+        const pill = element.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const text = range.getBoundingClientRect();
+        return {
+          day: element.textContent,
+          centeredClass: element.classList.contains("calendar-day-number"),
+          horizontalOffset: text.left + text.width / 2 - pill.left - pill.width / 2,
+          verticalOffset: text.top + text.height / 2 - pill.top - pill.height / 2
+        };
+      });
+      assert.equal(position.day, String(expectedDay));
+      assert.ok(position.centeredClass && Math.abs(position.horizontalOffset) <= 1 &&
+        Math.abs(position.verticalOffset) <= 1.5, JSON.stringify(position));
+    };
+
+    for (const [width, theme] of [[1440, "light"], [390, "dark"]]) {
+      for (const day of [3, 13]) {
+        const calendarPage = await context.newPage();
+        try {
+          await calendarPage.setViewportSize({ width, height: 900 });
+          await calendarPage.addInitScript((mode) => localStorage.setItem("fermi_theme_mode", mode), theme);
+          await calendarPage.clock.setFixedTime(new Date(`2026-12-${String(day).padStart(2, "0")}T12:00:00+01:00`));
+          await calendarPage.goto(`${base}/booking`);
+          if (width < 768) await calendarPage.getByRole("button", { name: "Calendario", exact: true }).click();
+          await assertCentered(calendarPage.locator('.booking-calendar-day[aria-current="date"] strong'), day);
+
+          await calendarPage.goto(`${base}/fermi/calendario`);
+          const week = calendarPage.getByRole("group", { name: "Calendario settimanale" });
+          await assertCentered(week.locator('[aria-current="date"] .calendar-week__daynum'), day);
+          const previousDay = week.getByRole("button", { name: new RegExp(`\\b${day - 1} dicembre 2026$`) });
+          await previousDay.click();
+          await assertCentered(week.locator('[aria-pressed="true"] .calendar-week__daynum'), day - 1);
+
+          await calendarPage.getByRole("button", { name: "Mese", exact: true }).click();
+          const month = calendarPage.getByRole("group", { name: "Calendario mensile" });
+          await assertCentered(month.locator('[aria-current="date"] .calendar-month__daynum'), day);
+          await assertCentered(month.locator('[aria-pressed="true"] .calendar-month__daynum'), day - 1);
+        } finally {
+          await calendarPage.close();
+        }
+      }
+    }
+  });
   await check("Local preview refuses saves and uses no external service", async () => {
     const response = await page.request.post(`${base}/api/rental-bookings`, { data: {} });
     assert.equal(response.status(), 501); assert.equal((await response.json()).error, "UI_PREVIEW_READ_ONLY");

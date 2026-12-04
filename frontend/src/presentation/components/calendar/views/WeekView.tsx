@@ -66,7 +66,7 @@ export const WeekView = ({
                 aria-label={day.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
             >
               <span className="calendar-week__weekday">{day.toLocaleDateString(locale, { weekday: "short" })}</span>
-              <span className="calendar-week__daynum">{day.getDate()}</span>
+              <span className="calendar-week__daynum calendar-day-number">{day.getDate()}</span>
             </button>
           );
         })}

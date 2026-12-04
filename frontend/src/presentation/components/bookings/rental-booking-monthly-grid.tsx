@@ -88,7 +88,7 @@ export const RentalBookingMonthlyGrid = ({ monthKey, monthDays, rows, className 
         <div className="booking-calendar-head" style={{ gridTemplateColumns: `${vehicleWidth}px ${daysColumns}` }}>
           <div className="booking-calendar-vehicle-head"><Car className="h-4 w-4" aria-hidden="true" />Veicolo e sede</div>
           {monthDays.map((date) => <div key={date.toISOString()} className="booking-calendar-day" aria-current={sameDay(date, today) ? "date" : undefined} data-weekend={date.getDay() === 0 || date.getDay() === 6}>
-            <span>{date.toLocaleDateString(locale, { weekday: "short" }).slice(0, 2)}</span><strong>{date.getDate()}</strong>
+            <span>{date.toLocaleDateString(locale, { weekday: "short" }).slice(0, 2)}</span><strong className="calendar-day-number">{date.getDate()}</strong>
           </div>)}
         </div>
         {rows.map((row, rowIndex) => {

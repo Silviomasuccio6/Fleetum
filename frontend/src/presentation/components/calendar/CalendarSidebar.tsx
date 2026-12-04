@@ -72,7 +72,7 @@ export const CalendarSidebar = ({
                 key={key}
                 type="button"
                 className={cn(
-                  "calendar-mini__day",
+                  "calendar-mini__day calendar-day-number",
                   isToday && "is-today",
                   isSelected && "is-selected",
                   isOtherMonth && "is-om"

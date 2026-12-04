@@ -140,7 +140,7 @@
 .booking-calendar-vehicle-head { position: sticky; left: 0; z-index: 25; display: flex; align-items: center; gap: 8px; padding: 18px; background: var(--ws-subtle); font-size: 12px; font-weight: 600; border-right: 1px solid var(--ws-line); }
 .booking-calendar-day { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 4px; padding: 10px 0; border-right: 1px solid var(--ws-line); font-size: 10px; color: hsl(var(--muted-foreground)); text-transform: uppercase; }
 .booking-calendar-day strong { font-size: 12px; font-weight: 600; }
-.booking-calendar-day[aria-current="date"] strong { border-radius: 5px; padding: 1px 5px; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); text-align: center; }
+.booking-calendar-day[aria-current="date"] strong { border-radius: 5px; padding: 1px 5px; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
 .booking-calendar-row { display: grid; border-bottom: 1px solid var(--ws-line); }
 .booking-calendar-row:last-child { border-bottom: 0; }
 .booking-calendar-vehicle { position: sticky; left: 0; z-index: 10; display: flex; align-items: center; gap: 10px; background: hsl(var(--card)); padding: 10px 16px; border-right: 1px solid var(--ws-line); }
