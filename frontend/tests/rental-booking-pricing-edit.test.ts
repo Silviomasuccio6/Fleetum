@@ -93,6 +93,7 @@ const createPage = (overrides: Record<string, (...args: any[]) => any> = {}, per
     if (id === "react-router-dom") return {
       useNavigate: () => () => {}, useParams: () => ({}), useSearchParams: () => [params, (next: URLSearchParams) => { params = next; dirty = true; }]
     };
+    if (id.endsWith("site-access-store")) return { useSiteAccessStore: (selector: any) => selector({ context: null, view: "all" }) };
     if (id.endsWith("auth-store")) return { useAuthStore: (selector: any) => selector({ user: { permissions } }) };
     if (id.endsWith("rental-bookings-usecases")) return { rentalBookingsUseCases: api };
     if (id.endsWith("master-data-usecases")) return { masterDataUseCases: api };

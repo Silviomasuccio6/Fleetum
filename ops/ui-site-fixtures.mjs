@@ -42,6 +42,11 @@ export function sitePreviewResponse(scope,status,body,sites){
  if(path==='/notifications/inbox')return{status,body:{data:[]}};
  if(path==='/master-data/sites')return{status,body:{data:sites.filter(s=>s.id===view),total:1,page:1,pageSize:200}};
  if(path==='/users/roles'||path==='/settings/sla'||path==='/settings/playbooks'||path==='/master-data/workshops'||path.includes('suggest/customers'))return{status,body};
+ if(path==='/rental-bookings/customers')return{status,body}; // Customer registry is shared in the tenant.
+ if(path==='/rental-pricing/lists'){
+  const data=body.data.filter(list=>(!list.siteId||list.siteId===view)&&(!list.vehicleId||list.vehicle?.site?.id===view));
+  return{status,body:{...body,data,total:data.length}};
+ }
  if(path==='/master-data/vehicles'||path==='/rental-bookings/suggest/vehicles'){
   const data=body.data.filter(v=>v.site?.id===view||v.siteId===view);return{status,body:{...body,data,total:data.length}};
  }

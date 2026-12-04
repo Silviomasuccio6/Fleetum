@@ -1,5 +1,5 @@
 import { useFleetumLanguage } from "../../i18n/fleetum-language";
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { Car, MapPin, ShieldCheck, Wrench } from "lucide-react";
 import type { RentalBookingStatus } from "../../../application/usecases/rental-bookings-usecases";
 
@@ -18,9 +18,10 @@ export type RentalBookingGridRow = {
 };
 type Props = {
   monthKey: string; monthDays: Date[]; rows: RentalBookingGridRow[]; className?: string;
+  emptyState: ReactNode;
   statusFilter?: RentalBookingStatus | ""; selectedBookingId?: string | null;
   onSelectBooking: (bookingId: string) => void;
-  onEmptyCellClick: (input: { vehicleId: string; date: Date }) => void;
+  onEmptyCellClick?: (input: { vehicleId: string; date: Date }) => void;
   onBookingContextMenu: (input: { booking: BookingCell; x: number; y: number }) => void;
   getStatusClass: (status: RentalBookingStatus) => string;
 };
@@ -40,7 +41,7 @@ const spanInMonth = (booking: BookingCell, days: Date[]) => {
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 const formatDate = (value: string, locale: string) => new Date(value).toLocaleString(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-export const RentalBookingMonthlyGrid = ({ monthKey, monthDays, rows, className = "booking-calendar-scroller", statusFilter, selectedBookingId, onSelectBooking, onEmptyCellClick, onBookingContextMenu, getStatusClass }: Props) => {
+export const RentalBookingMonthlyGrid = ({ monthKey, monthDays, rows, className = "booking-calendar-scroller", emptyState, statusFilter, selectedBookingId, onSelectBooking, onEmptyCellClick, onBookingContextMenu, getStatusClass }: Props) => {
   const { language } = useFleetumLanguage();
   const locale = language === "en" ? "en-GB" : "it-IT";
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -50,13 +51,16 @@ export const RentalBookingMonthlyGrid = ({ monthKey, monthDays, rows, className 
   const today = new Date();
   const todayKey = today.toDateString();
   const todayIndex = monthDays.findIndex((date) => sameDay(date, today));
+  const hasRows = rows.length > 0;
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       const scroller = scrollerRef.current;
       if (scroller) scroller.scrollLeft = todayIndex < 0 ? 0 : Math.max(0, todayIndex * dayWidth - (scroller.clientWidth - vehicleWidth) / 2);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [monthDays, monthKey, todayIndex, todayKey]);
+  }, [monthDays, monthKey, hasRows, todayIndex, todayKey]);
+
+  if (!hasRows) return emptyState;
 
   const moveCalendarFocus = (event: KeyboardEvent<HTMLButtonElement>, rowIndex: number, columnIndex: number) => {
     const moves: Record<string, [number, number]> = { ArrowLeft: [rowIndex, columnIndex - 1], ArrowRight: [rowIndex, columnIndex + 1], ArrowUp: [rowIndex - 1, columnIndex], ArrowDown: [rowIndex + 1, columnIndex], Home: [rowIndex, 0], End: [rowIndex, monthDays.length - 1] };
@@ -87,7 +91,6 @@ export const RentalBookingMonthlyGrid = ({ monthKey, monthDays, rows, className 
             <span>{date.toLocaleDateString(locale, { weekday: "short" }).slice(0, 2)}</span><strong>{date.getDate()}</strong>
           </div>)}
         </div>
-        {rows.length === 0 ? <div className="booking-empty"><Car className="h-8 w-8" aria-hidden="true" /><h3>Nessun veicolo visibile</h3><p>Prova a cambiare sede o ricerca per visualizzare la disponibilità del mese.</p></div> : null}
         {rows.map((row, rowIndex) => {
           const bookings = row.bookings.filter((booking) => !statusFilter || booking.status === statusFilter);
           // A return and a new pickup can share a day. Use separate visual lanes.
@@ -118,7 +121,8 @@ export const RentalBookingMonthlyGrid = ({ monthKey, monthDays, rows, className 
                 const first = bookings.find((booking) => overlapsDay(booking, date));
                 return <button key={date.toISOString()} type="button" data-calendar-cell={`${rowIndex}-${dayIndex}`} className="booking-calendar-cell" data-weekend={date.getDay() === 0 || date.getDay() === 6} data-today={sameDay(date, today)} tabIndex={dayIndex === Math.max(0, todayIndex) ? 0 : -1}
                   onKeyDown={(event) => moveCalendarFocus(event, rowIndex, dayIndex)}
-                  onClick={() => first ? onSelectBooking(first.id) : onEmptyCellClick({ vehicleId: row.vehicle.id, date })}
+                  onClick={() => first ? onSelectBooking(first.id) : onEmptyCellClick?.({ vehicleId: row.vehicle.id, date })}
+                  aria-disabled={!first && !onEmptyCellClick ? true : undefined}
                   onContextMenu={(event) => { if (first) { event.preventDefault(); onBookingContextMenu({ booking: first, x: event.clientX, y: event.clientY }); } }}
                   aria-label={first ? `${row.vehicle.plate}, ${date.toLocaleDateString(locale)}, ${first.customerName}, ${statusLabels[first.status]}` : `Cella vuota ${row.vehicle.plate} ${date.toLocaleDateString(locale)}`} />;
               })}

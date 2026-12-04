@@ -57,10 +57,13 @@ export function VehicleDetails({vehicle,onBooklet}:{vehicle:Vehicle;onBooklet:(i
     <section className="vehicle-detail-group"><h3>Libretto e prossima revisione</h3><dl><div><dt>Prossima revisione (auto)</dt><dd>{vehicleDate(vehicle.revisionDueAt,true)}</dd></div><div><dt>Libretto</dt><dd>{vehicle.booklet?.fileName || "Non presente"}</dd></div></dl>{vehicle.booklet?.id ? <Button variant="outline" onClick={()=>onBooklet(vehicle.booklet.id)}><FileText aria-hidden="true" className="h-4 w-4"/>Apri libretto</Button> : null}</section>
   </div>;
 }
-export function VehicleEditor({vehicle,sites,errors,bookletFile,saving,onSubmit,onBookletChange,onOpenBooklet,onDeleteBooklet}: {vehicle:Vehicle|null;sites:Vehicle[];errors:VehicleErrors;bookletFile:File|null;saving:boolean;onSubmit:(e:FormEvent<HTMLFormElement>)=>void;onBookletChange:(e:ChangeEvent<HTMLInputElement>)=>void;onOpenBooklet:(id:string)=>void;onDeleteBooklet:(id:string)=>void}) {
+export function VehicleEditor({vehicle,sites,preferredSiteId,errors,bookletFile,saving,onSubmit,onBookletChange,onOpenBooklet,onDeleteBooklet}: {vehicle:Vehicle|null;sites:Vehicle[];preferredSiteId?:string;errors:VehicleErrors;bookletFile:File|null;saving:boolean;onSubmit:(e:FormEvent<HTMLFormElement>)=>void;onBookletChange:(e:ChangeEvent<HTMLInputElement>)=>void;onOpenBooklet:(id:string)=>void;onDeleteBooklet:(id:string)=>void}) {
   const currentSiteId = vehicle?.siteId ?? vehicle?.site?.id ?? "";
   const allSites = [...sites.filter(site=>site.isActive !== false || site.id === currentSiteId)];
   if(currentSiteId && !allSites.some(site=>site.id === currentSiteId)) allSites.unshift(vehicle?.site ?? {id:currentSiteId,name:"Sede attuale"});
+  const defaultSiteId = currentSiteId || (preferredSiteId
+    ? allSites.find(site => site.id === preferredSiteId)?.id ?? ""
+    : allSites[0]?.id ?? "");
   return <form id="vehicle-editor-form" className="vehicle-editor" noValidate onSubmit={onSubmit}>
     {vehicleFieldGroups.map(group=><fieldset key={group.title} disabled={saving}><legend>{group.title}</legend><p className="vehicle-group-description">{group.description}</p><div className="vehicle-field-grid">{group.fields.map(field=>{
       const id=`vehicle-${field.name}`,hint=field.hint,invalid=errors[field.name];
@@ -68,7 +71,7 @@ export function VehicleEditor({vehicle,sites,errors,bookletFile,saving,onSubmit,
       const shared={id,name:field.name,required:field.required,"aria-invalid":Boolean(invalid),"aria-describedby":described};
       const initial=field.type === "date" ? vehicleDateInput(vehicle?.[field.name]) : vehicle?.[field.name] ?? "";
       return <div key={field.name} className={`vehicle-field ${field.type === "textarea" ? "vehicle-full-field" : ""}`}><Label htmlFor={id}>{field.label}{field.required ? <span aria-hidden="true"> *</span>:null}</Label>
-        {field.type === "site" ? <Select {...shared} defaultValue={currentSiteId || allSites[0]?.id || ""}><option value="">Seleziona sede</option>{allSites.map(site=><option value={site.id} key={site.id}>{site.name}{site.city ? ` · ${site.city}`:""}{site.isActive === false ? " (inattiva)":""}</option>)}</Select> : field.type === "textarea" ? <textarea {...shared} className="vehicle-textarea" defaultValue={initial} rows={4}/> : <Input {...shared} type={field.type || "text"} defaultValue={initial} min={field.min} max={field.max} step={field.step || (field.type === "number" ? "1" : undefined)} autoCapitalize={field.name === "plate" ? "characters":undefined}/>}
+        {field.type === "site" ? <Select {...shared} defaultValue={defaultSiteId}><option value="">Seleziona sede</option>{allSites.map(site=><option value={site.id} key={site.id}>{site.name}{site.city ? ` · ${site.city}`:""}{site.isActive === false ? " (inattiva)":""}</option>)}</Select> : field.type === "textarea" ? <textarea {...shared} className="vehicle-textarea" defaultValue={initial} rows={4}/> : <Input {...shared} type={field.type || "text"} defaultValue={initial} min={field.min} max={field.max} step={field.step || (field.type === "number" ? "1" : undefined)} autoCapitalize={field.name === "plate" ? "characters":undefined}/>}
         {hint ? <p id={`${id}-hint`} className="vehicle-field-hint">{hint}</p> : null}{invalid ? <p id={`${id}-error`} className="vehicle-field-error">{invalid}</p> : null}
       </div>;
     })}</div></fieldset>)}

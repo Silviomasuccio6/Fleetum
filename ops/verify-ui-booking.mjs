@@ -107,7 +107,13 @@ try {
   });
   await check("Empty and failed loading states, then retry", async () => {
     await changeScenario("empty");
-    await page.getByText("Nessun veicolo visibile", { exact: true }).waitFor(); await screenshot("booking-empty");
+    await page.getByRole("heading", { name: "Aggiungi il primo veicolo" }).waitFor();
+    assert.equal(await page.locator(".booking-calendar-head").count(), 0);
+    await screenshot("booking-empty");
+    await page.getByRole("button", { name: "Aggiungi veicolo" }).click();
+    await page.getByRole("dialog", { name: "Nuovo veicolo" }).waitFor();
+    await page.goBack();
+    await page.getByRole("heading", { name: "Aggiungi il primo veicolo" }).waitFor();
     await changeScenario("error");
     await page.getByText("Calendario non disponibile", { exact: true }).waitFor(); await screenshot("booking-error");
     await page.request.post(`${base}/__ui/scenario`, { data: { scenario: "normal" } });
@@ -142,11 +148,11 @@ try {
   });
   await check("Dark theme preserves the main controls", async () => {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.getByRole("button", { name: "Cambia tema", exact: true }).click();
-    assert.ok(await page.locator("html").evaluate((element) => element.classList.contains("dark")));
+    await page.getByRole("button", { name: /^Attiva tema (chiaro|scuro)$/ }).click();
+    await page.waitForFunction(() => document.documentElement.classList.contains("dark"));
     await page.getByRole("button", { name: "Calendario", exact: true }).click(); await waitRows(12);
     await page.evaluate(() => window.scrollTo(0, 0)); await screenshot("booking-dark");
-    await page.getByRole("button", { name: "Cambia tema", exact: true }).click();
+    await page.getByRole("button", { name: /^Attiva tema (chiaro|scuro)$/ }).click();
   });
   await check("English labels and month; switching back keeps values", async () => {
     await page.getByRole("button", { name: "EN", exact: true }).click();
@@ -185,6 +191,19 @@ try {
     assert.ok(Math.abs(positions[0].top - positions[1].top) >= 28);
     await page.unroute(pattern, handler); await page.reload(); await waitRows(12);
   });
+  await check("A single vehicle closes the calendar immediately below its row", async () => {
+    await changeScenario("calendar-one-booked");
+    await waitRows(1);
+    const grid = page.locator(".booking-calendar-scroller");
+    const gap = await grid.evaluate((element) => {
+      const row = element.querySelector(".booking-calendar-row");
+      return element.getBoundingClientRect().top + element.clientHeight - row.getBoundingClientRect().bottom;
+    });
+    assert.ok(Math.abs(gap) <= 2, `Unexpected gap after the last row: ${gap}px`);
+    assert.equal(await grid.locator(".booking-calendar-bar").count(), 1);
+    await changeScenario("normal");
+    await waitRows(12);
+  });
   await check("Loading has explicit feedback before results", async () => {
     await changeScenario("slow");
     await page.getByLabel("Caricamento calendario booking", { exact: true }).waitFor();
@@ -208,14 +227,14 @@ try {
     await page.addScriptTag({ content: source });
     for (const mode of ["desktop", "phone", "dark"]) {
       await page.setViewportSize({ width: mode === "phone" ? 390 : 1440, height: 1000 });
-      if (mode === "dark") await page.getByRole("button", { name: "Cambia tema", exact: true }).click();
+      if (mode === "dark") await page.getByRole("button", { name: /^Attiva tema (chiaro|scuro)$/ }).click();
       const audit = await page.evaluate(async () => {
         const result = await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"] } });
         return { version: result.testEngine.version, violations: result.violations.map(({ id, impact, nodes }) => ({ id, impact, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) })), incomplete: result.incomplete.map(({ id, nodes }) => ({ id, count: nodes.length, targets: nodes.map(({ target }) => target) })) };
       });
       accessibility.push({ mode, ...audit });
     }
-    await page.getByRole("button", { name: "Cambia tema", exact: true }).click();
+    await page.getByRole("button", { name: /^Attiva tema (chiaro|scuro)$/ }).click();
     await writeFile(`${output}/accessibility.json`, JSON.stringify(accessibility, null, 2));
     assert.equal(accessibility.reduce((sum, audit) => sum + audit.violations.length, 0), 0, "See accessibility.json for exact nodes; automated rules do not establish full compliance.");
   });

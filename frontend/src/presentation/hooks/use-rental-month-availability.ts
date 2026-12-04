@@ -10,48 +10,45 @@ type Input = {
 
 type MonthAvailabilityResponse = Awaited<ReturnType<typeof rentalBookingsUseCases.monthAvailability>>;
 
-export const useRentalMonthAvailability = (input: Input) => {
+const emptyAvailability: Pick<MonthAvailabilityResponse, "data" | "summary"> = {
+  data: [],
+  summary: { totalVehicles: 0, availableVehicles: 0, bookedVehicles: 0, occupancyRate: 0 }
+};
+
+export const useRentalMonthAvailability = ({ month, siteId, search, refreshKey }: Input) => {
   const requestVersion = useRef(0);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [data, setData] = useState<MonthAvailabilityResponse["data"]>([]);
-  const [summary, setSummary] = useState<MonthAvailabilityResponse["summary"]>({
-    totalVehicles: 0,
-    availableVehicles: 0,
-    bookedVehicles: 0,
-    occupancyRate: 0
-  });
+  const requestKey = JSON.stringify([month, siteId, search, refreshKey]);
+  const [response, setResponse] = useState<{
+    key: string;
+    result: MonthAvailabilityResponse | null;
+    error: string | null;
+  } | null>(null);
 
   const load = useCallback(async () => {
     const version = ++requestVersion.current;
-    setLoading(true);
-    setError(null);
+    setResponse(null);
     try {
-      const result = await rentalBookingsUseCases.monthAvailability({
-        month: input.month,
-        siteId: input.siteId || undefined,
-        search: input.search || undefined
-      });
-      if (version !== requestVersion.current) return;
-      setData(result.data ?? []);
-      setSummary(result.summary);
+      const result = await rentalBookingsUseCases.monthAvailability({ month, siteId, search });
+      if (version === requestVersion.current) setResponse({ key: requestKey, result, error: null });
     } catch (e) {
-      if (version === requestVersion.current) setError((e as Error).message);
-    } finally {
-      if (version === requestVersion.current) setLoading(false);
+      if (version === requestVersion.current) {
+        setResponse({ key: requestKey, result: null, error: (e as Error).message });
+      }
     }
-  }, [input.month, input.search, input.siteId]);
+  }, [month, siteId, search, requestKey]);
 
   useEffect(() => {
     void load();
     return () => { requestVersion.current += 1; };
-  }, [load, input.refreshKey]);
+  }, [load]);
 
+  // A result for the previous filter must not appear as availability for the new one.
+  const current = response?.key === requestKey ? response : null;
   return {
-    loading,
-    error,
-    data,
-    summary,
+    loading: current === null,
+    error: current?.error ?? null,
+    data: current?.result?.data ?? emptyAvailability.data,
+    summary: current?.result?.summary ?? emptyAvailability.summary,
     reload: load
   };
 };
