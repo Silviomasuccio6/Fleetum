@@ -107,7 +107,13 @@ try {
   });
   await check("Empty and failed loading states, then retry", async () => {
     await changeScenario("empty");
-    await page.getByText("Nessun veicolo visibile", { exact: true }).waitFor(); await screenshot("booking-empty");
+    await page.getByRole("heading", { name: "Aggiungi il primo veicolo" }).waitFor();
+    assert.equal(await page.locator(".booking-calendar-head").count(), 0);
+    await screenshot("booking-empty");
+    await page.getByRole("button", { name: "Aggiungi veicolo" }).click();
+    await page.getByRole("dialog", { name: "Nuovo veicolo" }).waitFor();
+    await page.goBack();
+    await page.getByRole("heading", { name: "Aggiungi il primo veicolo" }).waitFor();
     await changeScenario("error");
     await page.getByText("Calendario non disponibile", { exact: true }).waitFor(); await screenshot("booking-error");
     await page.request.post(`${base}/__ui/scenario`, { data: { scenario: "normal" } });
@@ -142,11 +148,11 @@ try {
   });
   await check("Dark theme preserves the main controls", async () => {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.getByRole("button", { name: "Cambia tema", exact: true }).click();
-    assert.ok(await page.locator("html").evaluate((element) => element.classList.contains("dark")));
+    await page.getByRole("button", { name: /^Attiva tema (chiaro|scuro)$/ }).click();
+    await page.waitForFunction(() => document.documentElement.classList.contains("dark"));
     await page.getByRole("button", { name: "Calendario", exact: true }).click(); await waitRows(12);
     await page.evaluate(() => window.scrollTo(0, 0)); await screenshot("booking-dark");
-    await page.getByRole("button", { name: "Cambia tema", exact: true }).click();
+    await page.getByRole("button", { name: /^Attiva tema (chiaro|scuro)$/ }).click();
   });
   await check("English labels and month; switching back keeps values", async () => {
     await page.getByRole("button", { name: "EN", exact: true }).click();
@@ -185,6 +191,19 @@ try {
     assert.ok(Math.abs(positions[0].top - positions[1].top) >= 28);
     await page.unroute(pattern, handler); await page.reload(); await waitRows(12);
   });
+  await check("A single vehicle closes the calendar immediately below its row", async () => {
+    await changeScenario("calendar-one-booked");
+    await waitRows(1);
+    const grid = page.locator(".booking-calendar-scroller");
+    const gap = await grid.evaluate((element) => {
+      const row = element.querySelector(".booking-calendar-row");
+      return element.getBoundingClientRect().top + element.clientHeight - row.getBoundingClientRect().bottom;
+    });
+    assert.ok(Math.abs(gap) <= 2, `Unexpected gap after the last row: ${gap}px`);
+    assert.equal(await grid.locator(".booking-calendar-bar").count(), 1);
+    await changeScenario("normal");
+    await waitRows(12);
+  });
   await check("Loading has explicit feedback before results", async () => {
     await changeScenario("slow");
     await page.getByLabel("Caricamento calendario booking", { exact: true }).waitFor();
@@ -208,16 +227,64 @@ try {
     await page.addScriptTag({ content: source });
     for (const mode of ["desktop", "phone", "dark"]) {
       await page.setViewportSize({ width: mode === "phone" ? 390 : 1440, height: 1000 });
-      if (mode === "dark") await page.getByRole("button", { name: "Cambia tema", exact: true }).click();
+      if (mode === "dark") await page.getByRole("button", { name: /^Attiva tema (chiaro|scuro)$/ }).click();
       const audit = await page.evaluate(async () => {
         const result = await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"] } });
         return { version: result.testEngine.version, violations: result.violations.map(({ id, impact, nodes }) => ({ id, impact, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) })), incomplete: result.incomplete.map(({ id, nodes }) => ({ id, count: nodes.length, targets: nodes.map(({ target }) => target) })) };
       });
       accessibility.push({ mode, ...audit });
     }
-    await page.getByRole("button", { name: "Cambia tema", exact: true }).click();
+    await page.getByRole("button", { name: /^Attiva tema (chiaro|scuro)$/ }).click();
     await writeFile(`${output}/accessibility.json`, JSON.stringify(accessibility, null, 2));
     assert.equal(accessibility.reduce((sum, audit) => sum + audit.violations.length, 0), 0, "See accessibility.json for exact nodes; automated rules do not establish full compliance.");
+  });
+  await check("Calendar day numbers stay centered, including selected days and two-digit dates", async () => {
+    const assertCentered = async (badge, expectedDay) => {
+      await badge.waitFor();
+      const position = await badge.evaluate((element) => {
+        const pill = element.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const text = range.getBoundingClientRect();
+        return {
+          day: element.textContent,
+          centeredClass: element.classList.contains("calendar-day-number"),
+          horizontalOffset: text.left + text.width / 2 - pill.left - pill.width / 2,
+          verticalOffset: text.top + text.height / 2 - pill.top - pill.height / 2
+        };
+      });
+      assert.equal(position.day, String(expectedDay));
+      assert.ok(position.centeredClass && Math.abs(position.horizontalOffset) <= 1 &&
+        Math.abs(position.verticalOffset) <= 1.5, JSON.stringify(position));
+    };
+
+    for (const [width, theme] of [[1440, "light"], [390, "dark"]]) {
+      for (const day of [3, 13]) {
+        const calendarPage = await context.newPage();
+        try {
+          await calendarPage.setViewportSize({ width, height: 900 });
+          await calendarPage.addInitScript((mode) => localStorage.setItem("fermi_theme_mode", mode), theme);
+          await calendarPage.clock.setFixedTime(new Date(`2026-12-${String(day).padStart(2, "0")}T12:00:00+01:00`));
+          await calendarPage.goto(`${base}/booking`);
+          if (width < 768) await calendarPage.getByRole("button", { name: "Calendario", exact: true }).click();
+          await assertCentered(calendarPage.locator('.booking-calendar-day[aria-current="date"] strong'), day);
+
+          await calendarPage.goto(`${base}/fermi/calendario`);
+          const week = calendarPage.getByRole("group", { name: "Calendario settimanale" });
+          await assertCentered(week.locator('[aria-current="date"] .calendar-week__daynum'), day);
+          const previousDay = week.getByRole("button", { name: new RegExp(`\\b${day - 1} dicembre 2026$`) });
+          await previousDay.click();
+          await assertCentered(week.locator('[aria-pressed="true"] .calendar-week__daynum'), day - 1);
+
+          await calendarPage.getByRole("button", { name: "Mese", exact: true }).click();
+          const month = calendarPage.getByRole("group", { name: "Calendario mensile" });
+          await assertCentered(month.locator('[aria-current="date"] .calendar-month__daynum'), day);
+          await assertCentered(month.locator('[aria-pressed="true"] .calendar-month__daynum'), day - 1);
+        } finally {
+          await calendarPage.close();
+        }
+      }
+    }
   });
   await check("Local preview refuses saves and uses no external service", async () => {
     const response = await page.request.post(`${base}/api/rental-bookings`, { data: {} });

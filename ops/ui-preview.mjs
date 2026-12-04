@@ -65,12 +65,13 @@ const apiHandler = async (req, res, next) => {
     for await (const chunk of req) { raw += chunk; if (raw.length > 256) return send(res, 413, {}); }
     let input;
     try { input = JSON.parse(raw); } catch { return send(res, 400, {}); }
-    if (!["normal", "empty", "error", "slow", "partial", "many", "limited", "reader", "billing", "activation", "recovery", "access", "access-error", "access-slow", "site-operator", "site-unassigned", "site-inactive", "site-pending"].includes(input.scenario)) return send(res, 400, {});
+    if (!["normal", "empty", "calendar-one-free", "calendar-one-booked", "error", "slow", "partial", "many", "limited", "reader", "billing", "activation", "recovery", "access", "access-error", "access-slow", "site-operator", "site-unassigned", "site-inactive", "site-pending"].includes(input.scenario)) return send(res, 400, {});
     scenario = input.scenario;
     return send(res, 200, { scenario });
   }
   if (!url.pathname.startsWith("/api/")) return next();
   const path = url.pathname.slice(4);
+  const calendarVehicles = scenario.startsWith("calendar-one-") ? vehicles.slice(0, 1) : vehicles;
   const activeUser = scenario === "reader" ? { ...user, roles: ["VIEWER"], permissions: ["stats:read", "vehicles:read", "sites:read", "workshops:read", "stoppages:read", "users:read", "billing:read"] } : scenario === "limited" ? { ...user, roles: ["VIEWER"], permissions: ["stats:read", "vehicles:read"] } : {...user};
   if(scenario.startsWith("site-") && scenario!=="site-pending")Object.assign(activeUser,{roles:["OPERATOR"],assignedSiteId:scenario==="site-unassigned"?null:sites[0].id});
   const activeLicense = scenario === "limited" ? { ...license, plan: "BASIC" } : scenario === "activation" ? { ...license, plan: "PRO", status: "PENDING", provider: "stripe" } : scenario === "recovery" ? { ...license, plan: "PRO", status: "PAST_DUE", provider: "stripe" } : scenario === "billing" ? { ...license, plan: "PRO", provider: "stripe" } : license;
@@ -138,7 +139,7 @@ const apiHandler = async (req, res, next) => {
   if (path === "/master-data/vehicles") {
     if (scenario === "slow") await new Promise(resolve => setTimeout(resolve, 3500));
     if (scenario === "error") return send(res, 503, { message: "Elenco veicoli temporaneamente non disponibile nella prova locale." });
-    return send(res, 200, vehiclesFixture({ scenario, vehicles, sites, params: url.searchParams }));
+    return send(res, 200, vehiclesFixture({ scenario, vehicles: calendarVehicles, sites, params: url.searchParams }));
   }
   const operations=operationsFixtures({path,params:url.searchParams,scenario,vehicles,sites,current});
   if(operations){if(scenario==='slow')await new Promise(resolve=>setTimeout(resolve,2500));return send(res,operations.status,operations.body)}
@@ -162,8 +163,8 @@ const apiHandler = async (req, res, next) => {
     if (!year || !monthNumber) return send(res, 400, { message: "Mese non valido" });
     const from = new Date(year, monthNumber - 1, 1);
     const to = new Date(year, monthNumber, 1);
-    const data = scenario === "empty" ? [] : vehicles.filter((vehicle) => !siteId || vehicle.site.id === siteId).flatMap((vehicle) => {
-      const related = bookings.filter((booking) => booking.vehicle.id === vehicle.id && new Date(booking.pickupAt) < to && new Date(booking.returnAt) > from);
+    const data = scenario === "empty" ? [] : calendarVehicles.filter((vehicle) => !siteId || vehicle.site.id === siteId).flatMap((vehicle) => {
+      const related = scenario === "calendar-one-free" ? [] : bookings.filter((booking) => booking.vehicle.id === vehicle.id && new Date(booking.pickupAt) < to && new Date(booking.returnAt) > from);
       if (!`${vehicle.plate} ${vehicle.brand} ${vehicle.model} ${related.map((booking) => booking.customerName).join(" ")}`.toLowerCase().includes(q)) return [];
       return [{ vehicle, hasBookings: related.length > 0, bookings: related }];
     });
@@ -222,8 +223,8 @@ const apiHandler = async (req, res, next) => {
 };
 
 const previewBanner = `<style>
-body{margin:0}.ui-preview-bar{position:sticky;top:0;z-index:49;background:#eef7f3;color:#205746;border-bottom:1px solid #b6d9cb;padding:7px 16px;font:11px/1.5 Inter,system-ui;height:34px;display:flex;align-items:center;justify-content:space-between;gap:12px}.ui-preview-bar>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ui-preview-bar label{white-space:nowrap;display:flex;align-items:center;gap:4px}.ui-preview-bar a{color:inherit;text-decoration:underline}.ui-preview-bar select{background:#fff;color:#205746;border:1px solid #6b8c80;border-radius:4px;padding:2px 6px;font:inherit;max-width:130px}.ui-preview-bar+ #root{--ws-preview-offset:34px}@media(max-width:600px){.ui-preview-bar{font-size:10px;padding:6px 10px;gap:8px}.ui-preview-bar a{display:none}}
-</style><aside class="ui-preview-bar" aria-label="Laboratorio di anteprima"><span>Anteprima UI · dati fittizi · nessun dato reale</span><a href="/ui-preview.html">Componenti</a><label>Scenario <select aria-label="Scenario anteprima" onchange="fetch('/__ui/scenario',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scenario:this.value})}).then(()=>location.reload())"><option value="normal">Normale</option><option value="empty">Nessun dato</option><option value="error">Errore</option><option value="slow">Caricamento lento</option><option value="partial">Errore di una sezione</option><option value="many">Molti dati</option><option value="limited">Ruolo e piano limitati</option><option value="reader">Sola lettura</option><option value="billing">Abbonamento di prova</option><option value="activation">Attivazione in attesa</option><option value="recovery">Pagamento da regolarizzare</option><option value="site-operator">Operatore di sede</option><option value="site-unassigned">Senza sede</option><option value="site-inactive">Sede non attiva</option><option value="site-pending">Filtri sedi non attivi</option><option value="access">Accesso: sessione assente</option><option value="access-error">Accesso: errore recupero</option><option value="access-slow">Accesso: recupero lento</option></select></label></aside>`;
+body{margin:0}.ui-preview-bar{position:sticky;top:0;z-index:49;background:#eef7f3;color:#205746;border-bottom:1px solid #b6d9cb;padding:7px 16px;font:11px/1.5 Inter,system-ui;height:34px;display:flex;align-items:center;justify-content:space-between;gap:12px;overflow:clip}.ui-preview-bar>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ui-preview-bar label{white-space:nowrap;display:flex;align-items:center;gap:4px}.ui-preview-bar a{color:inherit;text-decoration:underline}.ui-preview-bar select{background:#fff;color:#205746;border:1px solid #6b8c80;border-radius:4px;padding:2px 6px;font:inherit;max-width:130px}.ui-preview-bar+ #root{--ws-preview-offset:34px}@media(max-width:600px){.ui-preview-bar{font-size:10px;padding:6px 10px;gap:8px}.ui-preview-bar a{display:none}}
+</style><aside class="ui-preview-bar" aria-label="Laboratorio di anteprima"><span>Anteprima UI · dati fittizi · nessun dato reale</span><a href="/ui-preview.html">Componenti</a><label>Scenario <select aria-label="Scenario anteprima" onchange="fetch('/__ui/scenario',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scenario:this.value})}).then(()=>location.reload())"><option value="normal">Normale</option><option value="empty">Nessun dato</option><option value="calendar-one-free">Un veicolo senza prenotazioni</option><option value="calendar-one-booked">Un veicolo con prenotazione</option><option value="error">Errore</option><option value="slow">Caricamento lento</option><option value="partial">Errore di una sezione</option><option value="many">Molti dati</option><option value="limited">Ruolo e piano limitati</option><option value="reader">Sola lettura</option><option value="billing">Abbonamento di prova</option><option value="activation">Attivazione in attesa</option><option value="recovery">Pagamento da regolarizzare</option><option value="site-operator">Operatore di sede</option><option value="site-unassigned">Senza sede</option><option value="site-inactive">Sede non attiva</option><option value="site-pending">Filtri sedi non attivi</option><option value="access">Accesso: sessione assente</option><option value="access-error">Accesso: errore recupero</option><option value="access-slow">Accesso: recupero lento</option></select></label></aside>`;
 
 const server = await createServer({
   root, envDir: false,

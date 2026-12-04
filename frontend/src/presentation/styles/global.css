@@ -2005,6 +2005,12 @@
     background: radial-gradient(circle, rgba(99, 102, 241, 0.11), transparent 70%);
   }
 
+  .calendar-day-number {
+    display: grid;
+    place-items: center;
+    text-align: center;
+  }
+
   .calendar-shell {
     display: block;
     width: 100%;
@@ -2099,8 +2105,6 @@
   }
 
   .calendar-mini__day {
-    display: grid;
-    place-items: center;
     width: 100%;
     min-height: 30px;
     border: 1px solid transparent;
@@ -2459,8 +2463,6 @@
   }
 
   .calendar-week__daynum {
-    display: grid;
-    place-items: center;
     width: 28px;
     height: 28px;
     border-radius: 999px;
@@ -2966,8 +2968,6 @@
     width: 22px;
     height: 22px;
     border-radius: 999px;
-    display: grid;
-    place-items: center;
     color: var(--cal-ink2);
     font-size: 0.72rem;
     font-weight: 700;

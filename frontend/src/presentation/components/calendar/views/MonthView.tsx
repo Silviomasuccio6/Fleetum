@@ -57,7 +57,7 @@ export const MonthView = ({ viewDate, selDay, events, calendars, onPickDay }: Mo
               aria-pressed={isSelected}
               aria-label={day.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
             >
-              <span className={cn("calendar-month__daynum", isToday && "is-today", isSelected && "is-selected")}>{day.getDate()}</span>
+              <span className={cn("calendar-month__daynum calendar-day-number", isToday && "is-today", isSelected && "is-selected")}>{day.getDate()}</span>
 
               <div className="calendar-month__events">
                 {dayEvents.slice(0, 3).map((event) => {

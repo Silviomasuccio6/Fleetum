@@ -1,7 +1,7 @@
 import {captureOperationContext,publishOperationFeedback} from "../../../application/stores/operation-feedback";
 import { type ChangeEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, RefreshCw, Search, Upload, X } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { masterDataUseCases } from "../../../application/usecases/master-data-usecases";
 import { useAuthStore } from "../../../application/stores/auth-store";
 import { FleetumInlineLoader } from "../../components/brand/fleetum-logo-loader";
@@ -18,6 +18,7 @@ type ImportVehicleResult = { totalRows: number; validRows: number; inserted: num
 const PAGE_SIZE = 20;
 export const VehiclesPage = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const permissions = useAuthStore(state => state.user?.permissions) ?? [];
   const has = (key:string) => permissions.includes("*") || permissions.includes(key);
   const canRead = has("vehicles:read"), canWrite = has("vehicles:write"), canReadSites = canWrite && has("sites:read"), canRoi = has("stats:read");
@@ -25,9 +26,13 @@ export const VehiclesPage = () => {
   const [totalVehicles,setTotalVehicles]=useState(0), [page,setPage]=useState(1);
   const [searchInput,setSearchInput]=useState(""), [searchQuery,setSearchQuery]=useState("");
   const [loading,setLoading]=useState(true), [listError,setListError]=useState<string|null>(null);
-  const [sitesLoading,setSitesLoading]=useState(false), [sitesError,setSitesError]=useState<string|null>(null);
+  const [sitesLoading,setSitesLoading]=useState(canReadSites), [sitesError,setSitesError]=useState<string|null>(null);
   const [error,setError]=useState<string|null>(null), [success,setSuccess]=useState<string|null>(null);
-  const [panelOpen,setPanelOpen]=useState(false), [importPanelOpen,setImportPanelOpen]=useState(false);
+  const createFromCalendar = location.state?.createVehicle === true && canRead && canWrite;
+  const [panelOpen,setPanelOpen]=useState(createFromCalendar), [importPanelOpen,setImportPanelOpen]=useState(false);
+  const [preferredSiteId, setPreferredSiteId] = useState<string>(() =>
+    createFromCalendar && typeof location.state.siteId === "string" ? location.state.siteId : ""
+  );
   const [mode,setMode]=useState<"create"|"edit"|"view">("create"), [editingVehicle,setEditingVehicle]=useState<any|null>(null);
   const [bookletFile,setBookletFile]=useState<File|null>(null), [saving,setSaving]=useState(false);
   const [fieldErrors,setFieldErrors]=useState<VehicleErrors>({});
@@ -58,6 +63,10 @@ export const VehiclesPage = () => {
     finally{if(sequence===requestSequence.current)setLoading(false)}
   },[canRead]);
   const reloadVehicles=()=>loadVehicles(page,searchQuery);
+  useEffect(() => {
+    if (location.state?.createVehicle !== true) return;
+    navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true });
+  }, [location, navigate]);
   useEffect(()=>{void loadSites()},[loadSites]);
   useEffect(()=>{const timer=window.setTimeout(()=>{setPage(1);setSearchQuery(searchInput.trim())},300);return()=>window.clearTimeout(timer)},[searchInput]);
   useEffect(()=>{void loadVehicles(page,searchQuery);return()=>{requestSequence.current++}},[loadVehicles,page,searchQuery]);
@@ -67,6 +76,7 @@ export const VehiclesPage = () => {
   const closeImport=()=>{if(!importLoading){const done=()=>{setImportPanelOpen(false);setError(null)};if(importMotion.current)importMotion.current.dismiss(done);else done()}};
   const openPanel=(next:"create"|"edit"|"view",vehicle:any=null,origin?:HTMLElement)=>{
     if(next!=="view"&&!canWrite)return;
+    setPreferredSiteId("");
     animateOpen.current=!panelOpen; if(!panelOpen)panelOrigin.current=origin??null;
     setMode(next);setEditingVehicle(vehicle);setBookletFile(null);setFieldErrors({});setError(null);setImportPanelOpen(false);setPanelOpen(true);
   };
@@ -134,9 +144,9 @@ export const VehiclesPage = () => {
       </div>
       <footer className="vehicle-pagination"><p role="status">Pagina <strong>{page}</strong> di <strong>{loading||listError?'—':totalPages}</strong> · Totale record: <strong>{loading||listError?'—':vehicleNumber(totalVehicles)}</strong></p><div><Button variant="outline" disabled={page<=1||loading} onClick={()=>setPage(n=>Math.max(1,n-1))}>Precedente</Button><Button variant="outline" disabled={page>=totalPages||loading||Boolean(listError)} onClick={()=>setPage(n=>Math.min(totalPages,n+1))}>Successiva</Button></div></footer>
     </section>
-    {panelOpen?<VehicleDrawer key={`${mode}-${editingVehicle?.id||'new'}`} title={mode==='view'?`Scheda ${editingVehicle?.plate}`:mode==='create'?'Nuovo veicolo':'Modifica veicolo'} description={mode==='view'?'Dati registrati e collegamenti operativi.':'I campi con * sono obbligatori.'} onClose={closePanel} origin={panelOrigin.current} motionRef={panelMotion} animateOpen={animateOpen.current} footer={mode==='view'?<><Button variant="outline" onClick={closePanel}>Chiudi scheda</Button>{canWrite?<Button onClick={()=>openPanel('edit',editingVehicle)}>Modifica veicolo</Button>:null}</>:<><Button variant="outline" disabled={saving} onClick={closePanel}>Annulla</Button><Button type="submit" form="vehicle-editor-form" aria-busy={saving} disabled={saving}>{saving?'Salvataggio veicolo...':mode==='create'?'Crea veicolo':'Salva modifiche'}</Button></>}>
+    {panelOpen?<VehicleDrawer key={`${mode}-${editingVehicle?.id||'new'}`} title={mode==='view'?`Scheda ${editingVehicle?.plate}`:mode==='create'?'Nuovo veicolo':'Modifica veicolo'} description={mode==='view'?'Dati registrati e collegamenti operativi.':'I campi con * sono obbligatori.'} onClose={closePanel} origin={panelOrigin.current} motionRef={panelMotion} animateOpen={animateOpen.current} footer={mode==='view'?<><Button variant="outline" onClick={closePanel}>Chiudi scheda</Button>{canWrite?<Button onClick={()=>openPanel('edit',editingVehicle)}>Modifica veicolo</Button>:null}</>:<><Button variant="outline" disabled={saving} onClick={closePanel}>Annulla</Button><Button type="submit" form="vehicle-editor-form" aria-busy={saving} disabled={saving || Boolean(preferredSiteId && sitesLoading)}>{saving?'Salvataggio veicolo...':mode==='create'?'Crea veicolo':'Salva modifiche'}</Button></>}>
       {error||Object.keys(fieldErrors).length?panelErrors:null}
-      {mode==='view'?<><VehicleDetails vehicle={editingVehicle} onBooklet={id=>void onOpenBooklet(id)}/><VehicleOpenLinks onNavigate={navigate} canStoppages={has('stoppages:read')} canRoi={canRoi} vehicleId={editingVehicle?.id}/></>:<>{sitesLoading?<p role="status">Caricamento sedi...</p>:sitesError?<div className="vehicle-error"><p role="alert">{sitesError}</p><Button variant="outline" onClick={()=>void loadSites()}>Riprova sedi</Button></div>:!canReadSites?<p className="vehicle-availability-note">Il tuo ruolo non consente di caricare altre sedi. In modifica resta disponibile la sede attuale.</p>:null}<VehicleEditor key={editingVehicle?.id||'new'} vehicle={editingVehicle} sites={sites} errors={fieldErrors} bookletFile={bookletFile} saving={saving} onSubmit={onSubmit} onBookletChange={onBookletFileChange} onOpenBooklet={id=>void onOpenBooklet(id)} onDeleteBooklet={id=>{setError(null);setDeletion({kind:'booklet',id,plate:editingVehicle.plate})}}/></>}
+      {mode==='view'?<><VehicleDetails vehicle={editingVehicle} onBooklet={id=>void onOpenBooklet(id)}/><VehicleOpenLinks onNavigate={navigate} canStoppages={has('stoppages:read')} canRoi={canRoi} vehicleId={editingVehicle?.id}/></>:<>{sitesLoading?<p role="status">Caricamento sedi...</p>:sitesError?<div className="vehicle-error"><p role="alert">{sitesError}</p><Button variant="outline" onClick={()=>void loadSites()}>Riprova sedi</Button></div>:!canReadSites?<p className="vehicle-availability-note">Il tuo ruolo non consente di caricare altre sedi. In modifica resta disponibile la sede attuale.</p>:null}{!preferredSiteId || !sitesLoading ? <VehicleEditor key={editingVehicle?.id||'new'} vehicle={editingVehicle} sites={sites} preferredSiteId={preferredSiteId} errors={fieldErrors} bookletFile={bookletFile} saving={saving} onSubmit={onSubmit} onBookletChange={onBookletFileChange} onOpenBooklet={id=>void onOpenBooklet(id)} onDeleteBooklet={id=>{setError(null);setDeletion({kind:'booklet',id,plate:editingVehicle.plate})}}/> : null}</>}
     </VehicleDrawer>:null}
     {importPanelOpen?<VehicleDrawer title="Importa veicoli" description="Carica un elenco Excel o CSV e controlla il risultato di ogni riga." onClose={closeImport} motionRef={importMotion} footer={<><Button variant="outline" disabled={importLoading} onClick={closeImport}>Chiudi</Button><Button type="submit" form="vehicle-import-form" aria-busy={importLoading} disabled={importLoading}>{importLoading?'Import in corso...':importDryRun?'Avvia anteprima':'Avvia import'}</Button></>}>
       {error?panelErrors:null}<form id="vehicle-import-form" onSubmit={onImportSubmit} className="vehicle-import-form"><p className="vehicle-group-description">File .xlsx o .csv. Colonne minime: targa, marca, modello. Se manca la sede, usa quella di default.</p><fieldset disabled={importLoading}><div className="vehicle-field"><Label htmlFor="vehicle-import-file">File import</Label><Input id="vehicle-import-file" type="file" accept=".xlsx,.csv" onChange={e=>setImportFile(e.target.files?.[0]??null)}/><p className="vehicle-field-hint">{importFile?`File selezionato: ${importFile.name}`:'Nessun file selezionato'}</p></div><div className="vehicle-field"><Label htmlFor="vehicle-import-site">Sede di default (opzionale)</Label><Select id="vehicle-import-site" value={importDefaultSiteId} onChange={e=>setImportDefaultSiteId(e.target.value)}><option value="">Usa la colonna site_name dal file</option>{sites.filter(s=>s.isActive!==false).map(s=><option translate="no" key={s.id} value={s.id}>{s.name} · {s.city}</option>)}</Select></div><label className="vehicle-import-check"><input type="checkbox" checked={importDryRun} onChange={e=>setImportDryRun(e.target.checked)}/><span>Esegui anteprima (dry run, nessun salvataggio)</span></label></fieldset></form>

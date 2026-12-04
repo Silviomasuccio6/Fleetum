@@ -20,6 +20,7 @@ import {
   RentalCustomerType
 } from "../../../application/usecases/rental-bookings-usecases";
 import { useAuthStore } from "../../../application/stores/auth-store";
+import { useSiteAccessStore } from "../../../application/stores/site-access-store";
 import { masterDataUseCases } from "../../../application/usecases/master-data-usecases";
 import { WorkspacePageHeader, WorkspaceMetricStrip, WorkspaceFilterGroup } from "../../components/ui/workspace-ui";
 import { BookingInvoiceSection } from "../../components/bookings/booking-invoice-section";
@@ -54,6 +55,7 @@ type Site = {
   id: string;
   name: string;
   city?: string;
+  isActive?: boolean;
 };
 
 type VehicleOption = {
@@ -515,6 +517,9 @@ export const RentalBookingsPage = () => {
 
   const [monthCursor, setMonthCursor] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [siteId, setSiteId] = useState("");
+  const currentSiteId = useSiteAccessStore((state) =>
+    state.context?.enforced && state.view !== "all" && state.view !== "none" ? state.view : ""
+  );
   const [vehicleSearch, setVehicleSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<RentalBookingStatus | "">("");
   const [refreshKey, setRefreshKey] = useState(0);
@@ -680,6 +685,20 @@ export const RentalBookingsPage = () => {
     search: vehicleSearch || undefined,
     refreshKey
   });
+
+  const calendarRows = statusFilter && !monthAvailability.data.some((row) =>
+    row.bookings.some((booking) => booking.status === statusFilter)
+  ) ? [] : monthAvailability.data;
+  const hasBookingFilters = Boolean(vehicleSearch.trim() || statusFilter);
+  const activeSiteId = siteId || currentSiteId;
+  const canAddVehicle = canManageBookings && (permissions.includes("*") ||
+    (permissions.includes("vehicles:read") && permissions.includes("sites:read"))) &&
+    !sites.some((site) => site.id === activeSiteId && site.isActive === false);
+  const resetFilters = () => {
+    setSiteId("");
+    setVehicleSearch("");
+    setStatusFilter("");
+  };
 
   const operationalStats = useMemo(() => {
     const todayKey = toDayKey(new Date());
@@ -963,9 +982,11 @@ export const RentalBookingsPage = () => {
   }, []);
 
   useEffect(() => {
-    void loadMasterData();
-    void loadCustomers();
-    void loadPricingLists();
+    let current = true;
+    void Promise.all([loadMasterData(), loadCustomers(), loadPricingLists()]).catch((error: unknown) => {
+      if (current) setError((error as Error).message);
+    });
+    return () => { current = false; };
   }, []);
 
   useEffect(() => {
@@ -984,10 +1005,16 @@ export const RentalBookingsPage = () => {
   }, [bookingModalOpen, customerModalOpen, templateModalOpen]);
 
   useEffect(() => {
+    let current = true;
     const timer = window.setTimeout(() => {
-      void loadCustomers(customerSearch.trim());
+      void loadCustomers(customerSearch.trim()).catch((error: unknown) => {
+        if (current) setError((error as Error).message);
+      });
     }, 250);
-    return () => window.clearTimeout(timer);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
   }, [customerSearch]);
 
   useEffect(() => {
@@ -2163,18 +2190,25 @@ export const RentalBookingsPage = () => {
     }
   };
 
+  const vehicleCount = bookingView === "calendar" ? calendarRows.length : monthAvailability.data.length;
+  const emptyCalendarTitle = hasBookingFilters
+    ? "Nessun veicolo corrisponde ai filtri"
+    : activeSiteId
+      ? "Nessun veicolo in questa sede"
+      : canAddVehicle ? "Aggiungi il primo veicolo" : "Nessun veicolo disponibile";
+
   return (
     <section className="booking-workspace" aria-label="Gestione prenotazioni">
       <WorkspacePageHeader
         eyebrow="OPERATIVITÀ"
         title="Prenotazioni"
         description="Disponibilità, consegne e rientri. Tutta la flotta, nello stesso posto."
-        actions={<>
+        actions={canManageBookings ? <>
           <Button variant="outline" onClick={() => {
             setCustomerForm(defaultCustomerForm()); setCustomerScanFiles([]); setCustomerScanInfo(null); setCustomerModalOpen(true);
           }}><UserPlus className="h-4 w-4" aria-hidden="true" />Nuovo cliente</Button>
           <Button onClick={() => openCreateModalFromCell()}><Plus className="h-4 w-4" aria-hidden="true" />Nuova prenotazione</Button>
-        </>}
+        </> : undefined}
       />
       <WorkspaceMetricStrip collapsible items={bookingMetricCards} loading={monthAvailability.loading} />
 
@@ -2208,11 +2242,11 @@ export const RentalBookingsPage = () => {
           <div><label htmlFor="booking-status">Stato prenotazione</label><Select id="booking-status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as RentalBookingStatus | "")} aria-label="Filtra stato prenotazione">
             <option value="">Tutti gli stati</option>{(Object.keys(BOOKING_STATUS_LABELS) as RentalBookingStatus[]).map((key) => <option key={key} value={key}>{BOOKING_STATUS_LABELS[key]}</option>)}
           </Select></div>
-          <Button variant="ghost" disabled={!siteId && !vehicleSearch && !statusFilter} onClick={() => {setSiteId(""); setVehicleSearch(""); setStatusFilter("");}}><RotateCcw className="h-4 w-4" aria-hidden="true" />Azzera filtri</Button>
+          <Button variant="ghost" disabled={!siteId && !vehicleSearch && !statusFilter} onClick={resetFilters}><RotateCcw className="h-4 w-4" aria-hidden="true" />Azzera filtri</Button>
           </WorkspaceFilterGroup>
         </div>
         <div className="booking-toolbar-foot">
-          <p role="status">{monthAvailability.loading ? "Aggiornamento disponibilità…" : `${monthAvailability.data.length} veicoli nel periodo`}</p>
+          <p role="status">{monthAvailability.loading ? "Aggiornamento disponibilità…" : vehicleCount === 1 ? "1 veicolo nel periodo" : `${vehicleCount} veicoli nel periodo`}</p>
           <details className="booking-legend"><summary>Legenda stati</summary><div>{BOOKING_STATUS_LEGEND.map((item) => <span key={item.status} data-booking-status={item.status} className={toBadgeClass(item.status)}>{BOOKING_STATUS_LABELS[item.status]}</span>)}</div></details>
         </div>
       </div>
@@ -2247,7 +2281,20 @@ export const RentalBookingsPage = () => {
                 className="booking-calendar-scroller"
                 monthKey={monthIso}
                 monthDays={days}
-                rows={monthAvailability.data}
+                rows={calendarRows}
+                emptyState={
+                  <div className="booking-empty booking-calendar-empty">
+                    <Car className="h-8 w-8" aria-hidden="true" />
+                    <h3>{emptyCalendarTitle}</h3>
+                    {hasBookingFilters ? (
+                      <Button type="button" className="mt-4" variant="outline" onClick={resetFilters}>Azzera filtri</Button>
+                    ) : canAddVehicle ? (
+                      <Button type="button" className="mt-4" onClick={() => navigate("/anagrafiche/veicoli", {
+                        state: { createVehicle: true, siteId: activeSiteId }
+                      })}>Aggiungi veicolo</Button>
+                    ) : null}
+                  </div>
+                }
                 statusFilter={statusFilter}
                 selectedBookingId={selectedBookingId}
                 onSelectBooking={(bookingId) => {
@@ -2255,9 +2302,9 @@ export const RentalBookingsPage = () => {
                   scrollToControlPanel();
                   setCtxMenu((prev) => ({ ...prev, open: false, booking: null }));
                 }}
-                onEmptyCellClick={({ vehicleId, date }) => {
+                onEmptyCellClick={canManageBookings ? ({ vehicleId, date }) => {
                   openCreateModalFromCell({ vehicleId, date });
-                }}
+                } : undefined}
                 onBookingContextMenu={({ booking, x, y }) => {
                   const width = 320;
                   const height = 265;

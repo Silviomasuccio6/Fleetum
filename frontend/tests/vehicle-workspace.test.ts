@@ -41,7 +41,7 @@ function loader(permissions=["*"]){
   runInNewContext(compiled,{exports,Date,Promise,require(id:string){
     if(id==="react")return {...React,useState:(value:any)=>{const i=state++;states[i]=value;return[value,(next:any)=>{states[i]=typeof next==="function"?next(states[i]):next}]},useRef:(value:any)=>({current:value}),useCallback:(fn:any)=>{callbacks.push(fn);return fn},useMemo:(fn:any)=>fn(),useEffect:()=>{}};
     if(id==="react/jsx-runtime")return {jsx:(type:any,props:any)=>({type,props}),jsxs:(type:any,props:any)=>({type,props}),Fragment:"Fragment"};
-    if(id==="react-router-dom")return {useNavigate:()=>()=>{}};
+    if(id==="react-router-dom")return {useNavigate:()=>()=>{},useLocation:()=>({state:null})};
     if(id.endsWith("auth-store"))return {useAuthStore:(select:any)=>select({user:{permissions}})};
     if(id.endsWith("master-data-usecases"))return {masterDataUseCases:{listVehicles:()=>new Promise((resolve,reject)=>pending.push({resolve,reject}))}};
     return new Proxy({},{get:(_,key)=>String(key)});
