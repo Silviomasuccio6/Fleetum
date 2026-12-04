@@ -148,7 +148,7 @@ test("keeps legal drafts and application access pages out of the index", async (
   );
 });
 
-test("keeps application access on the existing Fleetum SPA", async () => {
+test("opens the Fleetum workspace from every public header", async () => {
   const [accessPage, siteData, caddyfile, platformHtml] = await Promise.all([
     readFile(routeHtml("accesso"), "utf8"),
     text("lib/site-data.ts"),
@@ -162,8 +162,8 @@ test("keeps application access on the existing Fleetum SPA", async () => {
     ),
   ]);
 
-  assert.match(accessPage, /href="https:\/\/fleetum\.it\/login"/);
-  assert.match(siteData, /https:\/\/fleetum\.it\/login/);
+  assert.match(accessPage, /href="https:\/\/app\.fleetum\.it\/login"/);
+  assert.match(siteData, /https:\/\/app\.fleetum\.it\/login/);
   const pages = await Promise.all(
     [...publicRoutes.map(routeHtml), path.join(outRoot, "404.html")].map((page) =>
       readFile(page, "utf8"),
@@ -174,11 +174,11 @@ test("keeps application access on the existing Fleetum SPA", async () => {
     assert.ok(header);
     const login = header.match(/<a [^>]+data-track="login_click"[^>]+data-location="header"[^>]*>Accedi<\/a>/g);
     assert.equal(login?.length, 1);
-    assert.match(login[0], /href="https:\/\/fleetum\.it\/login"/);
+    assert.match(login[0], /href="https:\/\/app\.fleetum\.it\/login"/);
   }
   const marketingRoutes = caddyfile.match(
-    /@marketing \{[\s\S]*?handle @marketing/,
-  )?.[0];
+    /@marketing \{\s*path ([^\r\n]+)/,
+  )?.[1];
   assert.ok(marketingRoutes);
   assert.doesNotMatch(
     marketingRoutes,

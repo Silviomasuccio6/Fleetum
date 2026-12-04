@@ -81,7 +81,18 @@ fleetum.it, www.fleetum.it {
 			file_server
 		}
 
-		# Login, onboarding and tenant routes remain on the existing Fleetum SPA.
+		# Keep the signed invite/reset and OAuth landing pages on the old host.
+		# Redirect only known tenant navigation, after API, assets and marketing.
+		@legacy_tenant {
+			method GET HEAD
+			path_regexp (?i)^/(login|signup|forgot-password|firma-contratto|dashboard|booking(/(contratti|listini))?|rental-bookings/[^/]+|pagamenti-garanzie|fermi(/[^/]+(/modifica)?)?|anagrafiche/(sedi|officine|veicoli|clienti|manutenzioni|scadenziario)|utenti|profilo(/azienda)?|statistiche|onboarding/azienda|activate|upgrade|billing/recovery)/?$
+		}
+		handle @legacy_tenant {
+			header Cache-Control "no-store"
+			redir https://app.fleetum.it{uri} 302
+		}
+
+		# Keep legacy token landing pages and assets available during transition.
 		handle {
 			header X-Robots-Tag "noindex, nofollow, noarchive"
 			root * /srv/fleetum
@@ -102,12 +113,6 @@ app.fleetum.it {
 		handle / {
 			header Cache-Control "no-store"
 			redir https://app.fleetum.it/dashboard 302
-		}
-
-		# Signing checks the current APP_URL origin. Move this route with APP_URL.
-		handle /firma-contratto {
-			header Cache-Control "no-store"
-			redir https://fleetum.it{uri} 302
 		}
 
 		handle /robots.txt {
