@@ -492,12 +492,19 @@ jobs:
             --include 'deploy/caddy/Caddyfile.staging-ingress' \
             --include 'deploy/backup/' \
             --include 'deploy/backup/*.sh' \
+            --include 'deploy/backup/check-uploads-references.py' \
             --include 'deploy/backup/*.md' \
             --include 'deploy/scripts/' \
             --include 'deploy/scripts/*.sh' \
             --exclude '*' \
             -e "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o IdentitiesOnly=yes -i ~/.ssh/fleetum_vps" \
             ./ "$FLEETUM_VPS_USER@$FLEETUM_VPS_HOST:$FLEETUM_APP_DIR/.deploy-staging/$FLEETUM_RELEASE_SHA/"
+
+          checker_path=deploy/backup/check-uploads-references.py
+          checker_sha="$(sha256sum "$checker_path" | cut -d ' ' -f1)"
+          [[ "$checker_sha" =~ ^[0-9a-f]{64}$ ]]
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o IdentitiesOnly=yes -i ~/.ssh/fleetum_vps "$FLEETUM_VPS_USER@$FLEETUM_VPS_HOST" \
+            "set -eu; cd '$FLEETUM_APP_DIR/.deploy-staging/$FLEETUM_RELEASE_SHA'; test -f '$checker_path'; test ! -L '$checker_path'; printf '%s  %s\n' '$checker_sha' '$checker_path' | sha256sum --status -c -"
 
       - name: Pull images, backup, migrate and restart production containers
         env:

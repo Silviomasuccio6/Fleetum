@@ -66,7 +66,7 @@ function fixture(t, rows, files = []) {
   return {
     run: (args = ["--check-references"], extraEnv = {}) =>
       spawnSync("bash", [backup, ...args], { env: { ...env, ...extraEnv }, encoding: "utf8", timeout: 10000 }),
-    installCron: () => spawnSync("bash", [join(root, "deploy/backup/install-cron.sh")], { env, encoding: "utf8", timeout: 10000 }),
+    installCron: (extraEnv = {}) => spawnSync("bash", [join(root, "deploy/backup/install-cron.sh")], { env: { ...env, ...extraEnv }, encoding: "utf8", timeout: 10000 }),
     calls: () => readFileSync(trace, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line)),
     scheduled: () => readFileSync(cron, "utf8"),
     artifacts: () => readdirSync(backups),
@@ -141,4 +141,34 @@ test("managed PostgreSQL uses the configured direct connection and the same cove
   assert.equal(query.args.at(-1), url);
   assert.match(query.args.join(" "), /default_transaction_read_only=on/);
   assert.doesNotMatch(result.stdout + result.stderr, /postgresql:/);
+});
+
+test("protected deploy package includes the backup reference checker with its original bytes", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "fleetum-backup-package-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const workflow = readFileSync(join(root, ".github/workflows/deploy-production.yml"), "utf8");
+  const manifestsStep = workflow.split("- name: Upload deployment manifests")[1]
+    .split("- name: Pull images, backup, migrate and restart production containers")[0];
+  const filters = [...manifestsStep.matchAll(/--(include|exclude) '([^']+)'/g)]
+    .flatMap(([, operation, pattern]) => ["--" + operation, pattern]);
+  assert.ok(filters.length > 0);
+  const shipped = spawnSync("rsync", ["-r", ...filters, root, dir], { encoding: "utf8", timeout: 10000 });
+  assert.equal(shipped.status, 0, shipped.stderr || String(shipped.error));
+  const relative = "deploy/backup/check-uploads-references.py";
+  assert.deepEqual(readFileSync(join(dir, relative)), readFileSync(join(root, relative)));
+});
+
+test("cron refuses to activate the scheduled check when the checker is absent", (t) => {
+  const f = fixture(t, []);
+  const app = mkdtempSync(join(tmpdir(), "fleetum-backup-missing-checker-"));
+  t.after(() => rmSync(app, { recursive: true, force: true }));
+  for (const relative of ["deploy/backup/backup-postgres.sh", "deploy/backup/backup-uploads.sh", "deploy/scripts/disk-capacity-alert.sh"]) {
+    const path = join(app, relative);
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+  }
+  const result = f.installCron({ APP_DIR: app });
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  assert.match(result.stderr, /check-uploads-references[.]py/);
+  assert.deepEqual(f.calls(), []);
 });
