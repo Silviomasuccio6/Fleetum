@@ -59,7 +59,7 @@ For aws-cli targets, configure bucket lifecycle to expire `postgres/` and `uploa
 
 ```cron
 15 2 * * * /opt/fleetum/app/deploy/backup/backup-postgres.sh >> /opt/fleetum/logs/backup-postgres.log 2>&1
-30 2 * * * /opt/fleetum/app/deploy/backup/backup-uploads.sh >> /opt/fleetum/logs/backup-uploads.log 2>&1
+30 2 * * * /opt/fleetum/app/deploy/backup/backup-uploads.sh --check-references >> /opt/fleetum/logs/backup-uploads.log 2>&1
 */30 * * * * /opt/fleetum/app/deploy/scripts/disk-capacity-alert.sh --check cron >> /opt/fleetum/logs/disk-capacity.log 2>&1
 ```
 
@@ -70,6 +70,27 @@ Production deploys install this schedule automatically through:
 ```
 
 The scripts auto-load `/opt/fleetum/env/backup.env`, so cron does not need to inline secrets. `RCLONE_BIN` is useful when rclone is installed in the Fleetum user's `~/bin` directory, which is not always present in cron's PATH. The disk monitor runs every 30 minutes and uses the same Resend alert channel; production deploy installs the configured non-secret thresholds into its cron entry.
+
+### Scheduled uploads coverage
+
+The nightly uploads command needs Python 3.9 or later and read access to the
+backup database. It captures the active `StoredFileObject` keys for local storage
+before archiving the files and checks them against the archive. Legacy keys
+starting with `uploads/` resolve under the configured upload directory. Object
+storage references and deleted records are outside this local-file check.
+
+If a registered file is missing, a legacy path is ambiguous or coverage cannot
+be verified, the command keeps the local and offsite archive. It exits with an
+error, sends the existing backup failure alert and skips retention for that
+uploads run. Logs and alerts include counts and omit file names and paths from
+the registry. An empty archive with zero active local references can pass when
+it meets the size policy. The size setting is independent of reference coverage.
+
+To check a manually created archive, invoke `backup-uploads.sh --check-references`.
+The protected deploy still uses the existing pre-deploy backup command without
+this flag. The coverage check compares the list captured for the uploads run
+against that archive. The separate database dump and authenticated restore
+remain part of recovery verification.
 
 ## Manual backup
 
