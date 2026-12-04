@@ -15,6 +15,12 @@ Production deploys must be repeatable, logged and reversible. Do not deploy manu
 
 `docker-compose.prod.local-postgres.yml` is an emergency rollback topology, not the normal production topology. Its `/opt/fleetum/postgres` volume is relevant only when that separately approved fallback is active.
 
+### Workspace domain cutover
+
+The production Compose manifest sets `APP_URL` and `OAUTH_CALLBACK_URL` for the backend. Compose gives these two public addresses precedence over `backend.env`, so the protected install switches the backend return links with the frontend and Caddy routing.
+
+To return to the parallel-access phase, restore the previous Compose manifest and Caddyfile with the previous image digests under the deploy lock. Verify the public sign-in link, API readiness, and both login addresses. Keep DNS and HTTPS available for links already issued on `app.fleetum.it`.
+
 ## Deploy order
 
 1. Resolve one full commit SHA. A CI-triggered release uses `workflow_run.head_sha`; a manual release is rejected unless CI succeeded for that exact SHA.
