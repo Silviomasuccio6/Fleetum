@@ -366,7 +366,7 @@ jobs:
         env:
           NEXT_PUBLIC_API_URL: https://api.fleetum.it/api
           NEXT_PUBLIC_SITE_URL: https://fleetum.it
-          NEXT_PUBLIC_APP_LOGIN_URL: https://fleetum.it/login
+          NEXT_PUBLIC_APP_LOGIN_URL: https://app.fleetum.it/login
           NEXT_PUBLIC_SITE_INDEXABLE: "true"
         run: npm run build -w website
 

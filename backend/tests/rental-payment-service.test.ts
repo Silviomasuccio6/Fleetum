@@ -180,7 +180,18 @@ test("rental setup session creates a pending payment method scoped to tenant", a
   setStripeTestEnv();
   const audit = new FakeAuditRepo();
   const pendingRows: unknown[] = [];
-  const service = new RentalPaymentService(audit, fakeStripeBase(), {
+  const checkoutSessions: Array<{ success_url: string; cancel_url: string }> = [];
+  const stripe = fakeStripeBase({
+    checkout: {
+      sessions: {
+        create: async (params: (typeof checkoutSessions)[number]) => {
+          checkoutSessions.push(params);
+          return { id: "cs_setup", url: "https://checkout.stripe.test/setup", setup_intent: "seti_setup" };
+        }
+      }
+    }
+  });
+  const service = new RentalPaymentService(audit, stripe, {
     async findBookingForPayment() { return booking; },
     async findPaymentProfile() { return null; },
     async createPaymentProfile() {
@@ -206,6 +217,8 @@ test("rental setup session creates a pending payment method scoped to tenant", a
   });
 
   assert.equal(result.checkoutUrl, "https://checkout.stripe.test/setup");
+  assert.equal(checkoutSessions[0].success_url, `${env.APP_URL}/rental-bookings/booking-1?payment_setup=success`);
+  assert.equal(checkoutSessions[0].cancel_url, `${env.APP_URL}/rental-bookings/booking-1?payment_setup=cancelled`);
   assert.equal(pendingRows.length, 1);
   assert.match(JSON.stringify(pendingRows[0]), /tenant-1/);
   assert.equal(audit.rows.at(-1)?.action, "RENTAL_PAYMENT_SETUP_SESSION_CREATED");

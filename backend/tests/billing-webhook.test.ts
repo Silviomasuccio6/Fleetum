@@ -274,6 +274,8 @@ test("checkout sessions always collect a card before starting the Stripe trial",
   assert.equal(result.mode, "stripe");
   assert.equal(createdSessions.length, 1);
   assert.equal(createdSessions[0].mode, "subscription");
+  assert.equal(createdSessions[0].success_url, `${env.APP_URL}/activate?checkout=success&plan=STARTER`);
+  assert.equal(createdSessions[0].cancel_url, `${env.APP_URL}/activate?checkout=cancelled&plan=STARTER`);
   assert.equal(createdSessions[0].payment_method_collection, "always");
   assert.deepEqual(createdSessions[0].line_items, [{ price: "price_starter_monthly_test", quantity: 1 }]);
   assert.deepEqual(createdSessions[0].subscription_data, {
@@ -368,6 +370,8 @@ test("payment method update creates a setup Checkout session for the Stripe cust
   assert.equal(result.mode, "stripe");
   assert.equal(createdSessions.length, 1);
   assert.equal(createdSessions[0].mode, "setup");
+  assert.equal(createdSessions[0].success_url, `${env.APP_URL}/upgrade?payment_method=updated`);
+  assert.equal(createdSessions[0].cancel_url, `${env.APP_URL}/upgrade?payment_method=cancelled`);
   assert.equal(createdSessions[0].customer, "cus_update_card");
   assert.deepEqual(createdSessions[0].payment_method_types, ["card"]);
   assert.deepEqual(createdSessions[0].metadata, {
@@ -420,6 +424,11 @@ test("customer portal creates a tenant-scoped Stripe session and records an audi
   }]);
   assert.equal(audit.rows.at(-1)?.action, "BILLING_CUSTOMER_PORTAL_SESSION_CREATED");
   assert.equal(audit.rows.at(-1)?.details?.stripeCustomerId, "cus_customer_portal");
+
+  // Production uses the canonical application origin when no override is set.
+  env.STRIPE_PORTAL_RETURN_URL = undefined;
+  await service.createCustomerPortalSession({ tenantId: "tenant-portal", userId: "user-portal" });
+  assert.equal(createdSessions[1].return_url, `${env.APP_URL}/upgrade?portal=returned`);
 });
 
 test("customer portal session rejects tenants without a Stripe customer", async () => {

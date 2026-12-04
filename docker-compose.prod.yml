@@ -8,6 +8,10 @@ services:
       - path: /opt/fleetum/env/backend.env
         required: true
         format: raw
+    environment:
+      # Cut over application links when the protected deploy recreates the backend.
+      APP_URL: https://app.fleetum.it
+      OAUTH_CALLBACK_URL: https://app.fleetum.it/auth/social-callback
     volumes:
       - /opt/fleetum/uploads:/app/backend/uploads
       - /opt/fleetum/logs:/app/logs

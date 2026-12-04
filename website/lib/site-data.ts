@@ -13,7 +13,7 @@ export const publicPageUrl = (path: string) => {
 };
 
 export const appLoginUrl =
-  process.env.NEXT_PUBLIC_APP_LOGIN_URL?.trim() || "https://fleetum.it/login";
+  process.env.NEXT_PUBLIC_APP_LOGIN_URL?.trim() || "https://app.fleetum.it/login";
 
 export const isIndexable =
   process.env.NEXT_PUBLIC_SITE_INDEXABLE === "true";
