@@ -66,3 +66,24 @@ function accessHelpers():any{const root=new URL('../src/presentation/pages/auth/
 
 test('access copy returns to Italian without changing its meaning',()=>{for(const text of ['Recupera la password','Email di accesso','Accetta l’invito','Imposta la nuova password','Richiedi un nuovo collegamento','Controlla i campi evidenziati prima di continuare.']){const english=translateText(text,'en');assert.notEqual(english,text);assert.equal(reverseTranslateText(english),text)}});
 test('signup progress translates and reverses as one message',()=>{for(let step=1;step<=3;step++){assert.equal(translateText(`Passaggio ${step} di 3`,'en'),`Step ${step} of 3`);assert.equal(reverseTranslateText(`Step ${step} of 3`),`Passaggio ${step} di 3`)}});
+
+test("the login return link opens the public site from the app subdomain", () => {
+  const component = new URL("../src/features/auth/components/AuthBackToWebsite.tsx", import.meta.url);
+  const compiled = ts.transpileModule(readFileSync(component, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX }
+  }).outputText;
+
+  for (const [location, destination] of [
+    ["https://app.fleetum.it/login", "https://fleetum.it/"],
+    ["https://fleetum.it/login", "/"],
+    ["http://localhost:5173/login", "/"]
+  ]) {
+    const exports: { AuthBackToWebsite?: () => { props: { href: string } } } = {};
+    runInNewContext(compiled, {
+      exports,
+      window: { location: new URL(location) },
+      require: () => ({ jsx: (_type: string, props: unknown) => ({ props }), jsxs: (_type: string, props: unknown) => ({ props }) })
+    });
+    assert.equal(exports.AuthBackToWebsite?.().props.href, destination);
+  }
+});
