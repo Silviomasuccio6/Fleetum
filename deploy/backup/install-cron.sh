@@ -13,6 +13,7 @@ BEGIN_MARKER="# BEGIN FLEETUM MANAGED BACKUPS"
 END_MARKER="# END FLEETUM MANAGED BACKUPS"
 POSTGRES_SCRIPT="$APP_DIR/deploy/backup/backup-postgres.sh"
 UPLOADS_SCRIPT="$APP_DIR/deploy/backup/backup-uploads.sh"
+UPLOADS_CHECKER="$APP_DIR/deploy/backup/check-uploads-references.py"
 DISK_ALERT_SCRIPT="$APP_DIR/deploy/scripts/disk-capacity-alert.sh"
 
 if [ ! -x "$POSTGRES_SCRIPT" ]; then
@@ -22,6 +23,16 @@ fi
 
 if [ ! -x "$UPLOADS_SCRIPT" ]; then
   echo "[install-cron] missing executable: $UPLOADS_SCRIPT" >&2
+  exit 2
+fi
+
+if [ ! -f "$UPLOADS_CHECKER" ] || [ ! -r "$UPLOADS_CHECKER" ] || [ -L "$UPLOADS_CHECKER" ]; then
+  echo "[install-cron] missing regular readable checker: $UPLOADS_CHECKER" >&2
+  exit 2
+fi
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "[install-cron] Python 3 is required for the uploads checker" >&2
   exit 2
 fi
 
