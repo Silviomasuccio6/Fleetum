@@ -98,7 +98,14 @@ export class ManageUsersUseCases {
 
     const link = `${env.APP_URL}/accept-invite?token=${rawToken}`;
     const subject = "Invito Fleetum";
-    const body = `Ciao ${input.firstName},\\n\\nsei stato invitato su Fleetum. Completa l'attivazione dal link:\\n${link}\\n\\nIl link scade tra 7 giorni.`;
+    const body = [
+      `Ciao ${input.firstName},`,
+      "",
+      "Sei stato invitato su Fleetum. Completa l'attivazione dal link:",
+      link,
+      "",
+      "Il link scade tra 7 giorni."
+    ].join("\n");
 
     await this.emailQueueService.enqueue({
       tenantId,

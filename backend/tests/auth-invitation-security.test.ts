@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import test, { TestContext } from "node:test";
+import type { Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { AcceptInviteUseCase } from "../src/application/usecases/auth/accept-invite-usecase.js";
+import { ManageUsersUseCases } from "../src/application/usecases/users/manage-users-usecases.js";
 import { prisma } from "../src/infrastructure/database/prisma/client.js";
-import { hashToken } from "../src/infrastructure/email/email-queue-service.js";
+import { EmailQueueService, hashToken } from "../src/infrastructure/email/email-queue-service.js";
+import { PrismaUserRepository } from "../src/infrastructure/repositories/prisma-user-repository.js";
 
 const rawToken = "synthetic-invitation-token";
 const password = "Synthetic-New-Password1!";
@@ -125,6 +128,39 @@ const installStore = (t: TestContext, status: Status = "INVITED", deletedAt: Dat
 
 const accept = (newPassword = password) => new AcceptInviteUseCase().execute({ token: rawToken, password: newPassword });
 const invalidInvite = (error: any) => error?.code === "INVALID_INVITE" && error?.statusCode === 400;
+
+test("the invitation email places the activation URL on its own line", async (t) => {
+  const tenantId = "synthetic-tenant";
+  const email = "invite@example.test";
+  const users = new PrismaUserRepository();
+  const queue = new EmailQueueService();
+  const user = {
+    id: "synthetic-user", tenantId, email, firstName: "Test", lastName: "Invite",
+    status: "INVITED" as const, roles: ["MANAGER" as const], permissions: [],
+  };
+  t.mock.method(users, "findByEmail", async () => null);
+  t.mock.method(users, "create", async () => user);
+  t.mock.method(users, "updateProfile", async () => user);
+  const createToken = t.mock.fn(async (_input: Prisma.InvitationTokenCreateArgs) => ({}));
+  const originalCreate = prisma.invitationToken.create;
+  prisma.invitationToken.create = createToken as unknown as typeof originalCreate;
+  t.after(() => { prisma.invitationToken.create = originalCreate; });
+  const enqueueEmail = t.mock.method(queue, "enqueue", async () => ({}));
+
+  await new ManageUsersUseCases(users, queue).invite(tenantId, {
+    email, firstName: user.firstName, lastName: user.lastName, roleKey: "MANAGER",
+  });
+
+  const [message] = enqueueEmail.mock.calls[0].arguments;
+  assert.equal(message.recipient, email);
+  const linkLine = message.body.split("\n").find((line) => line.startsWith("http"));
+  assert.ok(linkLine);
+  const link = new URL(linkLine);
+  assert.equal(link.pathname, "/accept-invite");
+  const token = link.searchParams.get("token");
+  assert.ok(token);
+  assert.equal(hashToken(token), createToken.mock.calls[0].arguments[0].data.tokenHash);
+});
 
 for (const status of ["SUSPENDED", "ACTIVE"] as const) {
   test(`invitation cannot reactivate or reset credentials for an ${status} user`, async (t) => {
