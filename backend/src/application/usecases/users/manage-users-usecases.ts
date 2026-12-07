@@ -1,3 +1,4 @@
+import { assertNewPasswordLength } from "../../../shared/security/new-password.js";
 import bcrypt from "bcryptjs";
 import { prisma } from "../../../infrastructure/database/prisma/client.js";
 import { EmailQueueService, createRawToken, hashToken } from "../../../infrastructure/email/email-queue-service.js";
@@ -28,6 +29,7 @@ export class ManageUsersUseCases {
     }
   ) {
     assertCompanyResourceView(tenantId);
+    assertNewPasswordLength(input.password);
     const existing = await this.userRepository.findByEmail(tenantId, input.email);
     if (existing) throw new AppError("Email già presente nel tenant", 409, "CONFLICT");
 

@@ -1,15 +1,11 @@
 import { z } from "zod";
+import { newTenantPasswordSchema } from "./new-password-schema.js";
 
 export const createUserSchema = z.object({
   email: z.string().email(),
   firstName: z.string().min(2),
   lastName: z.string().min(2),
-  password: z
-    .string()
-    .min(8)
-    .regex(/[A-Z]/, "La password deve contenere almeno una maiuscola")
-    .regex(/[0-9]/, "La password deve contenere almeno un numero")
-    .regex(/[^A-Za-z0-9]/, "La password deve contenere almeno un carattere speciale"),
+  password: newTenantPasswordSchema,
   roleKey: z.enum(["ADMIN", "MANAGER", "OPERATOR", "VIEWER"]).default("OPERATOR")
 });
 

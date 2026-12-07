@@ -2,7 +2,7 @@ import {grantSyntheticAdmin,commandAuthorization,removeSyntheticActorRoles,withC
 import assert from "node:assert/strict";
 import { after, afterEach, before, describe, it } from "node:test";
 import { prisma } from "../../src/infrastructure/database/prisma/client.js";
-import { EmailQueueService } from "../../src/infrastructure/email/email-queue-service.js";
+import { ReadyEmailQueue } from "../helpers/ready-email-queue.js";
 import { emailSender } from "../../src/infrastructure/email/email-sender.js";
 import { RentalPaymentService } from "../../src/application/services/rental-payment-service.js";
 import { PrismaAuditLogRepository } from "../../src/infrastructure/repositories/prisma-audit-log-repository.js";
@@ -11,7 +11,7 @@ const runId = `extra-email-routing-${Date.now()}-${Math.random().toString(36).sl
 const tenantIds: string[] = [];
 const queueIds: string[] = [];
 const originalSend = emailSender.send;
-const queue = new EmailQueueService();
+const queue = new ReadyEmailQueue();
 const payments = new RentalPaymentService(new PrismaAuditLogRepository(), null, {}, queue);
 let sequence = 0;
 

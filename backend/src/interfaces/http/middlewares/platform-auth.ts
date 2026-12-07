@@ -20,7 +20,12 @@ const platformAuthentication = (logoutOnly: boolean) => async (req: Request, _re
         where: { email: env.PLATFORM_ADMIN_EMAIL.trim().toLowerCase() },
         select: { passwordChangedAt: true }
       });
-      if (credential && (!payload.iat || payload.iat * 1000 < credential.passwordChangedAt.getTime())) {
+      // New Platform sessions carry the credential version read while consuming the OTP.
+      // Keep the existing timestamp check for sessions issued before this claim existed.
+      const credentialChanged = payload.credentialVersion === undefined
+        ? credential && (!payload.iat || payload.iat * 1000 < credential.passwordChangedAt.getTime())
+        : payload.credentialVersion !== (credential?.passwordChangedAt.getTime() ?? 0);
+      if (credentialChanged) {
         throw new AppError("Sessione Platform revocata. Accedi di nuovo.", 401, "PLATFORM_SESSION_REVOKED");
       }
       // Only the logout route can acknowledge an already-revoked bearer.

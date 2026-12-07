@@ -22,35 +22,36 @@ const makeService = () => {
   let resetsCleared = 0;
   let loginSuccesses = 0;
 
+  const operations = {
+    credential: async () => passwordHash ? { passwordHash, passwordChangedAt: new Date(0) } : null,
+    putChallenge: async (record: Omit<OtpRecord, "attempts">) => { otps.set(record.key, { ...record, attempts: 0 }); },
+    consume: async (key: string, hash: string) => {
+      const row = otps.get(key);
+      if (!row || row.expiresAt <= new Date()) return "expired";
+      if (row.attempts >= 5) return "locked";
+      if (row.codeHash !== hash) { row.attempts++; return "invalid"; }
+      otps.delete(key);
+      return "accepted";
+    },
+    replaceCredential: async (_email: string, nextHash: string) => {
+      passwordHash = nextHash;
+      otps.clear();
+      trustedDevices.length = 0;
+      securityEvents.push({ action: "PLATFORM_TRUSTED_DEVICES_REVOKED_AFTER_PASSWORD_RESET" });
+    },
+    trustDevice: async (input: Record<string, unknown>) => {
+      trustedDevices.push(input);
+      securityEvents.push({ action: "PLATFORM_TRUSTED_DEVICE_CREATED" });
+    }
+  };
+
   const authStore = {
     findPasswordCredential: async () => passwordHash ? { passwordHash } : null,
     findActiveOtp: async (key: string, now: Date) => {
       const record = otps.get(key);
       return record && record.expiresAt > now ? record : null;
     },
-    deleteExpiredOtps: async (now: Date) => {
-      for (const [key, value] of otps.entries()) if (value.expiresAt < now) otps.delete(key);
-    },
-    upsertOtp: async (input: Omit<OtpRecord, "attempts"> & { attempts?: number }) => {
-      otps.set(input.key, { ...input, attempts: input.attempts ?? 0 });
-    },
-    deleteOtp: async (key: string) => {
-      otps.delete(key);
-    },
-    incrementOtpAttempts: async (key: string) => {
-      const record = otps.get(key);
-      if (record) record.attempts += 1;
-    },
-    updatePasswordAndConsumeOtp: async (input: { passwordHash: string; otpKey: string }) => {
-      passwordHash = input.passwordHash;
-      otps.delete(input.otpKey);
-    },
-    revokeAllTrustedDevices: async () => {
-      trustedDevices.length = 0;
-    },
-    createTrustedDevice: async (input: Record<string, unknown>) => {
-      trustedDevices.push(input);
-    },
+    withOtpTransaction: async (work: (ops: typeof operations) => Promise<unknown>) => work(operations),
     listTrustedDevices: async () => [],
     revokeTrustedDevice: async () => {},
     appendSecurityEvent: async (input: Record<string, unknown>) => {

@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
+import { withPlatformOtpTransaction } from "./platform-otp-store.js";
+import { assertNewPasswordLength } from "../../shared/security/new-password.js";
 import jwt from "jsonwebtoken";
 import { Prisma } from "@prisma/client";
 import {
@@ -208,20 +210,7 @@ type PlatformOtpRecord = {
 type PlatformAdminAuthStore = {
   findPasswordCredential: (email: string) => Promise<{ passwordHash: string } | null>;
   findActiveOtp: (key: string, now: Date) => Promise<PlatformOtpRecord | null>;
-  deleteExpiredOtps: (now: Date) => Promise<void>;
-  upsertOtp: (input: Omit<PlatformOtpRecord, "attempts"> & { attempts?: number }) => Promise<void>;
-  deleteOtp: (key: string) => Promise<void>;
-  incrementOtpAttempts: (key: string) => Promise<void>;
-  updatePasswordAndConsumeOtp: (input: { email: string; passwordHash: string; changedAt: Date; otpKey: string }) => Promise<void>;
-  revokeAllTrustedDevices: (now: Date) => Promise<void>;
-  createTrustedDevice: (input: {
-    deviceId: string;
-    tokenHash: string;
-    label: string;
-    userAgentHash: string;
-    lastIpHash: string;
-    expiresAt: Date;
-  }) => Promise<void>;
+  withOtpTransaction: typeof withPlatformOtpTransaction;
   listTrustedDevices: () => Promise<Array<{
     id: string;
     label: string | null;
@@ -250,46 +239,7 @@ const platformAdminAuthStore: PlatformAdminAuthStore = {
     prisma.platformOtpChallenge.findFirst({
       where: { key, expiresAt: { gt: now } }
     }),
-  deleteExpiredOtps: async (now) => {
-    await prisma.platformOtpChallenge.deleteMany({ where: { expiresAt: { lt: now } } });
-  },
-  upsertOtp: async ({ key, codeHash, expiresAt, attempts = 0 }) => {
-    await prisma.platformOtpChallenge.upsert({
-      where: { key },
-      create: { key, codeHash, expiresAt, attempts },
-      update: { codeHash, expiresAt, attempts }
-    });
-  },
-  deleteOtp: async (key) => {
-    await prisma.platformOtpChallenge.deleteMany({ where: { key } });
-  },
-  incrementOtpAttempts: async (key) => {
-    await prisma.platformOtpChallenge.update({
-      where: { key },
-      data: { attempts: { increment: 1 } }
-    });
-  },
-  updatePasswordAndConsumeOtp: async ({ email, passwordHash, changedAt, otpKey }) => {
-    await prisma.$transaction([
-      prisma.platformAdminCredential.upsert({
-        where: { email },
-        create: { email, passwordHash, passwordChangedAt: changedAt, lastResetAt: changedAt },
-        update: { passwordHash, passwordChangedAt: changedAt, lastResetAt: changedAt }
-      }),
-      prisma.platformOtpChallenge.deleteMany({ where: { key: otpKey } })
-    ]);
-  },
-  revokeAllTrustedDevices: async (now) => {
-    await prisma.platformTrustedDevice.updateMany({
-      where: { revokedAt: null },
-      data: { revokedAt: now }
-    });
-  },
-  createTrustedDevice: async (input) => {
-    await prisma.platformTrustedDevice.create({
-      data: input
-    });
-  },
+  withOtpTransaction: withPlatformOtpTransaction,
   listTrustedDevices: () =>
     prisma.platformTrustedDevice.findMany({
       orderBy: [{ revokedAt: "asc" }, { lastUsedAt: "desc" }, { createdAt: "desc" }],
@@ -350,7 +300,7 @@ export class PlatformAdminService {
     return credential?.passwordHash ?? env.PLATFORM_ADMIN_PASSWORD_HASH;
   }
 
-  private createPlatformSession() {
+  private createPlatformSession(credentialVersion: number) {
     const token = jwt.sign(
       {
         userId: "platform-admin",
@@ -358,6 +308,7 @@ export class PlatformAdminService {
         roles: ["PLATFORM_ADMIN"],
         permissions: ["platform:manage"],
         platformAdmin: true,
+        credentialVersion,
         tokenType: "platform",
         jti: crypto.randomUUID()
       },
@@ -371,15 +322,21 @@ export class PlatformAdminService {
     };
   }
 
-  private async issueOtp(email: string, purpose: PlatformOtpPurpose) {
+  private async issueOtp(email: string, purpose: PlatformOtpPurpose, verifiedPasswordHash?: string) {
     const code = createOtpCode();
-    const now = new Date();
     const codeHash = crypto.createHash("sha256").update(code).digest("hex");
     const expiresAt = new Date(Date.now() + PLATFORM_OTP_TTL_MS);
     const challengeKey = createOtpKey(email, purpose);
 
-    await this.authStore.deleteExpiredOtps(now);
-    await this.authStore.upsertOtp({ key: challengeKey, codeHash, expiresAt });
+    await this.authStore.withOtpTransaction(async tx => {
+      if (verifiedPasswordHash !== undefined) {
+        const current = await tx.credential(email);
+        if ((current?.passwordHash ?? env.PLATFORM_ADMIN_PASSWORD_HASH) !== verifiedPasswordHash) {
+          throw new AppError("Credenziali platform admin non valide", 401, "UNAUTHORIZED");
+        }
+      }
+      await tx.putChallenge({ key: challengeKey, codeHash, expiresAt });
+    });
 
     const reset = purpose === "password-reset";
     await this.mailer.send({
@@ -403,10 +360,8 @@ export class PlatformAdminService {
     await this.loginGuard.assertAllowed(input.ip, normalizedEmail);
 
     const emailOk = this.isPlatformAdminEmail(normalizedEmail);
-    const passwordOk = await bcrypt.compare(
-      input.password,
-      emailOk ? await this.passwordHashFor(normalizedEmail) : env.PLATFORM_ADMIN_PASSWORD_HASH
-    );
+    const verifiedPasswordHash = emailOk ? await this.passwordHashFor(normalizedEmail) : env.PLATFORM_ADMIN_PASSWORD_HASH;
+    const passwordOk = await bcrypt.compare(input.password, verifiedPasswordHash);
 
     if (!emailOk || !passwordOk) {
       const failure = await this.loginGuard.registerFailure(input.ip, normalizedEmail);
@@ -431,11 +386,9 @@ export class PlatformAdminService {
     }
 
     const challengeKey = createOtpKey(normalizedEmail, "login");
-    const now = new Date();
-    const challenge = await this.authStore.findActiveOtp(challengeKey, now);
 
     if (!input.otp) {
-      await this.issueOtp(normalizedEmail, "login");
+      await this.issueOtp(normalizedEmail, "login", verifiedPasswordHash);
 
       return {
         requiresOtp: true,
@@ -443,65 +396,42 @@ export class PlatformAdminService {
       };
     }
 
-    if (!challenge) {
-      await this.authStore.deleteOtp(challengeKey);
-      throw new AppError("Codice OTP scaduto. Richiedi un nuovo codice.", 401, "PLATFORM_OTP_EXPIRED");
-    }
+    const otpHash = crypto.createHash("sha256").update(input.otp).digest("hex");
+    const result = await this.authStore.withOtpTransaction(async tx => {
+      const current = await tx.credential(normalizedEmail);
+      if ((current?.passwordHash ?? env.PLATFORM_ADMIN_PASSWORD_HASH) !== verifiedPasswordHash) {
+        throw new AppError("Credenziali platform admin non valide", 401, "UNAUTHORIZED");
+      }
+      const status = await tx.consume(challengeKey, otpHash);
+      if (status !== "accepted") return { status } as const;
 
-    if (challenge.attempts >= 5) {
-      await this.authStore.deleteOtp(challengeKey);
+      const session = this.createPlatformSession(current?.passwordChangedAt.getTime() ?? 0);
+      if (!env.PLATFORM_TRUSTED_DEVICE_ENABLED || !input.trustDevice) return { status, session } as const;
+
+      const expiresAt = new Date(Date.now() + env.PLATFORM_TRUSTED_DEVICE_TTL_DAYS * 24 * 60 * 60 * 1000);
+      const issued = createPlatformTrustedDeviceToken();
+      await tx.trustDevice({
+        deviceId: issued.deviceId, tokenHash: issued.tokenHash, expiresAt,
+        label: trustedDeviceLabel(input.userAgent), userAgentHash: hashPlatformFingerprint(input.userAgent),
+        lastIpHash: hashPlatformFingerprint(input.ip)
+      }, normalizedEmail);
+      return { status, session, trustedDevice: { cookieValue: issued.cookieValue, expiresAt } } as const;
+    });
+
+    if (result.status === "expired") throw new AppError("Codice OTP scaduto. Richiedi un nuovo codice.", 401, "PLATFORM_OTP_EXPIRED");
+    if (result.status === "locked") {
       await this.loginGuard.registerFailure(input.ip, normalizedEmail);
       throw new AppError("Troppi tentativi OTP. Richiedi un nuovo codice.", 401, "PLATFORM_OTP_LOCKED");
     }
-
-    const otpHash = crypto.createHash("sha256").update(input.otp).digest("hex");
-    const otpOk = constantTimeEqual(otpHash, challenge.codeHash);
-
-    if (!otpOk) {
-      await this.authStore.incrementOtpAttempts(challengeKey);
-      throw new AppError("Codice OTP non valido", 401, "PLATFORM_OTP_INVALID");
-    }
-
-    await this.authStore.deleteOtp(challengeKey);
+    if (result.status !== "accepted") throw new AppError("Codice OTP non valido", 401, "PLATFORM_OTP_INVALID");
 
     await this.loginGuard.registerSuccess(input.ip, normalizedEmail);
-
-    const session = this.createPlatformSession();
-    if (!env.PLATFORM_TRUSTED_DEVICE_ENABLED || !input.trustDevice) {
-      return session;
-    }
-
-    const expiresAt = new Date(Date.now() + env.PLATFORM_TRUSTED_DEVICE_TTL_DAYS * 24 * 60 * 60 * 1000);
-    const issued = createPlatformTrustedDeviceToken();
-    await this.authStore.createTrustedDevice({
-      deviceId: issued.deviceId,
-      tokenHash: issued.tokenHash,
-      label: trustedDeviceLabel(input.userAgent),
-      userAgentHash: hashPlatformFingerprint(input.userAgent),
-      lastIpHash: hashPlatformFingerprint(input.ip),
-      expiresAt
-    });
-    await this.authStore.appendSecurityEvent({
-      action: "PLATFORM_TRUSTED_DEVICE_CREATED",
-      actor: normalizedEmail,
-      ipHash: hashPlatformFingerprint(input.ip),
-      userAgentHash: hashPlatformFingerprint(input.userAgent),
-      details: { label: trustedDeviceLabel(input.userAgent), expiresAt: expiresAt.toISOString() }
-    });
+    if (!result.trustedDevice) return result.session;
     await this.alerts.notify({
-      type: "PLATFORM_TRUSTED_DEVICE_CREATED",
-      actor: normalizedEmail,
-      sourceIp: input.ip,
-      details: `Trusted device created. expiresAt=${expiresAt.toISOString()}`
+      type: "PLATFORM_TRUSTED_DEVICE_CREATED", actor: normalizedEmail, sourceIp: input.ip,
+      details: `Trusted device created. expiresAt=${result.trustedDevice.expiresAt.toISOString()}`
     });
-
-    return {
-      ...session,
-      trustedDevice: {
-        cookieValue: issued.cookieValue,
-        expiresAt
-      }
-    };
+    return { ...result.session, trustedDevice: result.trustedDevice };
   }
 
   async requestPasswordReset(input: { email: string; ip: string }) {
@@ -525,61 +455,34 @@ export class PlatformAdminService {
     return { message };
   }
 
-  private async assertValidPasswordResetOtp(input: { email: string; otp: string; ip: string }) {
-    const normalizedEmail = input.email.trim().toLowerCase();
-    await this.loginGuard.assertPasswordResetAllowed(input.ip, normalizedEmail);
-
-    if (!this.isPlatformAdminEmail(normalizedEmail)) {
+  async verifyPasswordReset(input: { email: string; otp: string; ip: string }) {
+    const email = input.email.trim().toLowerCase();
+    await this.loginGuard.assertPasswordResetAllowed(input.ip, email);
+    if (!this.isPlatformAdminEmail(email)) {
       throw new AppError("Codice OTP non valido o scaduto", 401, "PLATFORM_PASSWORD_RESET_INVALID");
     }
-
-    const challengeKey = createOtpKey(normalizedEmail, "password-reset");
-    const now = new Date();
-    const challenge = await this.authStore.findActiveOtp(challengeKey, now);
-
-    if (!challenge) {
-      await this.authStore.deleteOtp(challengeKey);
-      throw new AppError("Codice OTP scaduto. Richiedi un nuovo codice.", 401, "PLATFORM_PASSWORD_RESET_EXPIRED");
-    }
-
-    if (challenge.attempts >= 5) {
-      await this.authStore.deleteOtp(challengeKey);
+    const hash = crypto.createHash("sha256").update(input.otp).digest("hex");
+    const result = await this.authStore.withOtpTransaction(async tx => {
+      const status = await tx.consume(createOtpKey(email, "password-reset"), hash);
+      if (status !== "accepted") return { status } as const;
+      const token = createPasswordResetToken(email);
+      await tx.putChallenge({ key: token.key, codeHash: token.tokenHash, expiresAt: token.expiresAt });
+      return { status, token: token.token } as const;
+    });
+    if (result.status === "expired") throw new AppError("Codice OTP scaduto. Richiedi un nuovo codice.", 401, "PLATFORM_PASSWORD_RESET_EXPIRED");
+    if (result.status === "locked") {
       await this.alerts.notify({
-        type: "PLATFORM_PASSWORD_RESET_LOCKED",
-        actor: normalizedEmail,
-        sourceIp: input.ip,
+        type: "PLATFORM_PASSWORD_RESET_LOCKED", actor: email, sourceIp: input.ip,
         details: "Password reset OTP locked after too many attempts"
       });
       throw new AppError("Troppi tentativi OTP. Richiedi un nuovo codice.", 401, "PLATFORM_PASSWORD_RESET_LOCKED");
     }
-
-    const otpHash = crypto.createHash("sha256").update(input.otp).digest("hex");
-    if (!constantTimeEqual(otpHash, challenge.codeHash)) {
-      await this.authStore.incrementOtpAttempts(challengeKey);
-      throw new AppError("Codice OTP non valido o scaduto", 401, "PLATFORM_PASSWORD_RESET_INVALID");
-    }
-
-    return { normalizedEmail, challengeKey, now };
-  }
-
-  async verifyPasswordReset(input: { email: string; otp: string; ip: string }) {
-    const { normalizedEmail, challengeKey } = await this.assertValidPasswordResetOtp(input);
-    const resetToken = createPasswordResetToken(normalizedEmail);
-
-    await this.authStore.deleteOtp(challengeKey);
-    await this.authStore.upsertOtp({
-      key: resetToken.key,
-      codeHash: resetToken.tokenHash,
-      expiresAt: resetToken.expiresAt
-    });
-
-    return {
-      message: "Codice OTP verificato. Ora puoi impostare la nuova password.",
-      resetToken: resetToken.token
-    };
+    if (result.status !== "accepted") throw new AppError("Codice OTP non valido o scaduto", 401, "PLATFORM_PASSWORD_RESET_INVALID");
+    return { message: "Codice OTP verificato. Ora puoi impostare la nuova password.", resetToken: result.token };
   }
 
   async confirmPasswordReset(input: { resetToken: string; newPassword: string; ip: string }) {
+    assertNewPasswordLength(input.newPassword);
     const payload = verifyPasswordResetToken(input.resetToken);
     const normalizedEmail = payload.email.trim().toLowerCase();
     const now = new Date();
@@ -592,23 +495,23 @@ export class PlatformAdminService {
     const challenge = await this.authStore.findActiveOtp(resetTokenKey, now);
 
     if (!challenge) {
-      await this.authStore.deleteOtp(resetTokenKey);
       throw new AppError("Sessione recupero password scaduta. Richiedi un nuovo codice OTP.", 401, "PLATFORM_PASSWORD_RESET_TOKEN_EXPIRED");
     }
 
-    if (!constantTimeEqual(hashPasswordResetToken(input.resetToken), challenge.codeHash)) {
-      await this.authStore.incrementOtpAttempts(resetTokenKey);
+    const tokenHash = hashPasswordResetToken(input.resetToken);
+    if (!constantTimeEqual(tokenHash, challenge.codeHash)) {
       throw new AppError("Sessione recupero password non valida. Richiedi un nuovo codice OTP.", 401, "PLATFORM_PASSWORD_RESET_TOKEN_INVALID");
     }
 
     const passwordHash = await bcrypt.hash(input.newPassword, 12);
-    await this.authStore.updatePasswordAndConsumeOtp({
-      email: normalizedEmail,
-      passwordHash,
-      changedAt: now,
-      otpKey: resetTokenKey
+    const status = await this.authStore.withOtpTransaction(async tx => {
+      const consumed = await tx.consume(resetTokenKey, tokenHash);
+      if (consumed === "accepted") {
+        await tx.replaceCredential(normalizedEmail, passwordHash, hashPlatformFingerprint(input.ip));
+      }
+      return consumed;
     });
-    await this.authStore.revokeAllTrustedDevices(now);
+    if (status !== "accepted") throw new AppError("Sessione recupero password scaduta. Richiedi un nuovo codice OTP.", 401, "PLATFORM_PASSWORD_RESET_TOKEN_EXPIRED");
     await this.loginGuard.clearPasswordReset(input.ip, normalizedEmail);
     await this.loginGuard.registerSuccess(input.ip, normalizedEmail);
     await this.alerts.notify({
@@ -617,14 +520,6 @@ export class PlatformAdminService {
       sourceIp: input.ip,
       details: "Platform password changed through OTP recovery"
     });
-    await this.authStore.appendSecurityEvent({
-      action: "PLATFORM_TRUSTED_DEVICES_REVOKED_AFTER_PASSWORD_RESET",
-      actor: normalizedEmail,
-      ipHash: hashPlatformFingerprint(input.ip),
-      userAgentHash: null,
-      details: { reason: "password-reset" }
-    });
-
     return {
       message: "Password aggiornata. Accedi con la nuova password e completa l'OTP per autorizzare questo dispositivo."
     };

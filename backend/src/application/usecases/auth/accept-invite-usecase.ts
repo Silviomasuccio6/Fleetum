@@ -1,3 +1,4 @@
+import { assertNewPasswordLength } from "../../../shared/security/new-password.js";
 import bcrypt from "bcryptjs";
 import { prisma } from "../../../infrastructure/database/prisma/client.js";
 import { lockUserForAuthMutation } from "../../../infrastructure/database/prisma/auth-user-lock.js";
@@ -20,6 +21,7 @@ export class AcceptInviteUseCase {
 
     if (!invite) throw new AppError("Invito non valido o scaduto", 400, "INVALID_INVITE");
 
+    assertNewPasswordLength(input.password);
     const passwordHash = await bcrypt.hash(input.password, 12);
 
     await prisma.$transaction(async (tx) => {

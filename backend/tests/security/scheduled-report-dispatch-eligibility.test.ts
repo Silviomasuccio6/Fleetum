@@ -69,6 +69,7 @@ const createTenant = async (suffix: string, options: {
 const enqueue = async (suffix: string, tenantId: string | undefined, options: {
   type?: string;
   attempts?: number;
+  nextAttemptAt?: Date;
   meta?: Record<string, unknown>;
 } = {}) => {
   const reportRecipient=`${suffix}@example.test`;
@@ -82,10 +83,11 @@ const enqueue = async (suffix: string, tenantId: string | undefined, options: {
     meta: { syntheticCase: suffix, ...(tenantId?{companyReportAuthorization:reportAuthorization(tenantId),...(settings?{settingsAuditLogId:settings.id}:{})}:{}), ...options.meta }
   });
   queueIds.push(row.id);
-  if (options.attempts !== undefined) {
-    return prisma.emailQueue.update({ where: { id: row.id }, data: { attempts: options.attempts } });
-  }
-  return row;
+  // These fixtures are ready on the first worker tick unless the test specifies a due time.
+  return prisma.emailQueue.update({
+    where: { id: row.id },
+    data: { attempts: options.attempts ?? row.attempts, nextAttemptAt: options.nextAttemptAt ?? new Date(0) }
+  });
 };
 
 const assertBlocked = async (id: string, reason: string, attempts = 0) => {
@@ -200,6 +202,30 @@ describe("scheduled report dispatch eligibility", () => {
       assert.equal((sent.meta as any).dispatchBlockedReason, undefined);
     });
   }
+
+  it("leaves a scheduled report pending until its exact due time", async () => {
+    const tenantId = await createTenant("due-boundary");
+    const due = new Date(Date.now() + 60_000);
+    const row = await enqueue("due-boundary", tenantId, { nextAttemptAt: due });
+    const calls: string[] = [];
+    emailSender.send = async (input) => {
+      calls.push(String(input.idempotencyKey));
+      return { provider: "resend", id: "due-boundary-message" };
+    };
+
+    const before = await queue.processPending(new Date(due.getTime() - 1), { ids: [row.id] });
+    assert.equal(before.processed, 0);
+    assert.deepEqual(calls, []);
+    const pending = await prisma.emailQueue.findUniqueOrThrow({ where: { id: row.id } });
+    assert.equal(pending.status, "PENDING");
+    assert.equal(pending.attempts, 0);
+
+    await queue.processPending(due, { ids: [row.id] });
+    assert.deepEqual(calls, [`fleetum-email-queue:${row.id}`]);
+    const sent = await prisma.emailQueue.findUniqueOrThrow({ where: { id: row.id } });
+    assert.equal(sent.status, "SENT");
+    assert.equal(sent.attempts, 1);
+  });
 
   it("honors an eligible legacy audit license when no subscription exists", async () => {
     const tenantId = await createTenant("legacy-license", { noSubscription: true });

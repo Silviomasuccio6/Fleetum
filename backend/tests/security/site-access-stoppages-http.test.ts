@@ -12,6 +12,7 @@ import { runWithSiteAccess } from "../../src/infrastructure/auth/site-access-con
 import { storageProvider } from "../../src/infrastructure/storage/storage-provider.js";
 import { emailSender } from "../../src/infrastructure/email/email-sender.js";
 import { EmailQueueService } from "../../src/infrastructure/email/email-queue-service.js";
+import { ReadyEmailQueue } from "../helpers/ready-email-queue.js";
 import { signTenantAccessToken } from "../helpers/http-auth.js";
 
 const ids: Record<string,string>={}, tokens: Record<string,string>={};
@@ -24,7 +25,7 @@ const request=(who:string,route:string,options:{method?:string;body?:object;site
 const json=async(who:string,route:string,site?:string)=>{const r=await request(who,route,{site});assert.equal(r.status,200,await r.clone().text());return r.json() as Promise<any>;};
 const hidden=(value:unknown)=>{const text=JSON.stringify(value);for(const secret of [ids.milanStop,ids.foreignStop,"MILAN_PRIVATE","FOREIGN_PRIVATE"])assert.ok(!text.includes(secret),secret);};
 const body=(siteId=ids.rome,vehicleId=ids.romeVehicle)=>({siteId,vehicleId,workshopId:ids.workshop,reason:"Synthetic created stoppage",openedAt:new Date().toISOString()});
-const pending=async(userId=ids.romeUser,allSites=false,siteIds=[ids.rome])=>new EmailQueueService().enqueue({tenantId:ids.a,type:"REMINDER_EMAIL",recipient:"synthetic-workshop@example.invalid",subject:"Synthetic",body:"Synthetic",meta:{tenantId:ids.a,stoppageId:ids.romeStop,reminderType:"MANUAL",siteAuthorization:{version:1,userId,allSites,siteIds}}});
+const pending=async(userId=ids.romeUser,allSites=false,siteIds=[ids.rome])=>new ReadyEmailQueue().enqueue({tenantId:ids.a,type:"REMINDER_EMAIL",recipient:"synthetic-workshop@example.invalid",subject:"Synthetic",body:"Synthetic",meta:{tenantId:ids.a,stoppageId:ids.romeStop,reminderType:"MANUAL",siteAuthorization:{version:1,userId,allSites,siteIds}}});
 
 describe("E02 stoppage operational-site HTTP and queued reminders",()=>{
   before(async()=>{
@@ -101,7 +102,7 @@ describe("E02 stoppage operational-site HTTP and queued reminders",()=>{
     try{await new EmailQueueService().processPending(new Date(),{ids:[row.id],take:1});assert.equal(sent.length,before);const result=await prisma.emailQueue.findUniqueOrThrow({where:{id:row.id}});assert.equal(result.status,"FAILED");assert.match(result.lastError!,/REQUESTER_SITE/);}finally{await prisma.user.update({where:{id:ids.romeUser},data:{assignedSiteId:ids.rome}});}
   });
   it("does not let a worker expand a manager's selected site and rejects malformed scope",async()=>{
-    for(const siteAuthorization of [{version:1,userId:ids.managerUser,allSites:false,siteIds:[ids.milan]},{version:1,userId:ids.managerUser,allSites:false,siteIds:"all"}]){const row=await new EmailQueueService().enqueue({tenantId:ids.a,type:"REMINDER_EMAIL",recipient:"synthetic-workshop@example.invalid",subject:"Synthetic",body:"Synthetic",meta:{tenantId:ids.a,stoppageId:ids.romeStop,reminderType:"MANUAL",siteAuthorization}});const before=sent.length;await new EmailQueueService().processPending(new Date(),{ids:[row.id],take:1});assert.equal(sent.length,before);assert.equal((await prisma.emailQueue.findUniqueOrThrow({where:{id:row.id}})).status,"FAILED");}
+    for(const siteAuthorization of [{version:1,userId:ids.managerUser,allSites:false,siteIds:[ids.milan]},{version:1,userId:ids.managerUser,allSites:false,siteIds:"all"}]){const row=await new ReadyEmailQueue().enqueue({tenantId:ids.a,type:"REMINDER_EMAIL",recipient:"synthetic-workshop@example.invalid",subject:"Synthetic",body:"Synthetic",meta:{tenantId:ids.a,stoppageId:ids.romeStop,reminderType:"MANUAL",siteAuthorization}});const before=sent.length;await new EmailQueueService().processPending(new Date(),{ids:[row.id],take:1});assert.equal(sent.length,before);assert.equal((await prisma.emailQueue.findUniqueOrThrow({where:{id:row.id}})).status,"FAILED");}
   });
   it("blocks pending manual reminders after suspension, permission removal or site deactivation",async()=>{
     const permissionKey={roleId_permissionId:{roleId:ids.OPERATOR,permissionId:ids["stoppages:remind"]}};

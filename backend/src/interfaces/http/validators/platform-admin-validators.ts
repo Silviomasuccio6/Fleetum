@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { newPlatformPasswordSchema } from "./new-password-schema.js";
 
 export const tenantIdSchema = z.string().trim().min(1).max(120).regex(/^[a-zA-Z0-9_-]+$/);
 export const invoiceIdSchema = z.string().trim().min(1).max(120).regex(/^[a-zA-Z0-9_-]+$/);
@@ -23,8 +24,8 @@ export const platformPasswordResetVerifySchema = z.object({
 
 export const platformPasswordResetConfirmSchema = z.object({
   resetToken: z.string().trim().min(32).max(4096),
-  newPassword: z.string().min(16).max(256),
-  confirmPassword: z.string().min(16).max(256)
+  newPassword: newPlatformPasswordSchema,
+  confirmPassword: newPlatformPasswordSchema
 }).refine((value) => value.newPassword === value.confirmPassword, {
   message: "Le password non coincidono",
   path: ["confirmPassword"]
