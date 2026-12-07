@@ -13,6 +13,7 @@ import { signTenantAccessToken } from "../helpers/http-auth.js";
 import { notificationStreamReader } from "../../src/interfaces/http/utils/notification-stream-reader.js";
 import { currentSiteAccess } from "../../src/infrastructure/auth/site-access-context.js";
 import { EmailQueueService } from "../../src/infrastructure/email/email-queue-service.js";
+import { ReadyEmailQueue } from "../helpers/ready-email-queue.js";
 import { emailSender } from "../../src/infrastructure/email/email-sender.js";
 import { RentalBookingsController } from "../../src/interfaces/http/controllers/rental-bookings-controller.js";
 
@@ -41,7 +42,7 @@ const streamRead = async (who: string, read: ()=>Promise<unknown>, site?: string
 };
 const enqueueContract=async(authorization:unknown={version:1,userId:ids.romeUser,allSites:false,siteIds:[ids.rome]},booking="local",extraMeta:Record<string,unknown>={})=>{
   const delivery=await prisma.bookingContractDelivery.create({data:{tenantId:ids.a,bookingId:ids[booking+"Booking"],contractId:ids[booking+"Contract"],channel:"EMAIL",recipient:"synthetic@example.invalid",subject:"Synthetic",body:"Synthetic"}});
-  const queue=await new EmailQueueService().enqueue({tenantId:ids.a,type:"BOOKING_CONTRACT",recipient:delivery.recipient,subject:delivery.subject!,body:delivery.body!,meta:{tenantId:ids.a,bookingId:delivery.bookingId,contractId:delivery.contractId,contractDeliveryId:delivery.id,actorUserId:ids.romeUser,siteAuthorization:authorization,...extraMeta}});
+  const queue=await new ReadyEmailQueue().enqueue({tenantId:ids.a,type:"BOOKING_CONTRACT",recipient:delivery.recipient,subject:delivery.subject!,body:delivery.body!,meta:{tenantId:ids.a,bookingId:delivery.bookingId,contractId:delivery.contractId,contractDeliveryId:delivery.id,actorUserId:ids.romeUser,siteAuthorization:authorization,...extraMeta}});
   return{delivery,queue};
 };
 

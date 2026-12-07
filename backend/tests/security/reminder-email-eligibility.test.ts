@@ -4,7 +4,7 @@ import { after, afterEach, before, describe, it } from "node:test";
 import { AuthSessionService } from "../../src/application/services/auth-session-service.js";
 import { SendReminderUseCase } from "../../src/application/usecases/reminders/send-reminder-usecase.js";
 import { prisma } from "../../src/infrastructure/database/prisma/client.js";
-import { EmailQueueService } from "../../src/infrastructure/email/email-queue-service.js";
+import { ReadyEmailQueue } from "../helpers/ready-email-queue.js";
 import { emailSender } from "../../src/infrastructure/email/email-sender.js";
 import { PrismaPlatformAdminRepository } from "../../src/infrastructure/repositories/prisma-platform-admin-repository.js";
 import { PrismaReminderRepository } from "../../src/infrastructure/repositories/prisma-reminder-repository.js";
@@ -15,7 +15,7 @@ const runId = `reminder-eligibility-${Date.now()}-${Math.random().toString(36).s
 const tenantIds: string[] = [];
 const directQueueIds: string[] = [];
 const originalSend = emailSender.send;
-const queue = new EmailQueueService();
+const queue = new ReadyEmailQueue();
 const useCase = () => new SendReminderUseCase(new PrismaStoppageRepository(), new PrismaReminderRepository(), queue);
 const dayMs = 24 * 60 * 60_000;
 let sequence = 0;
