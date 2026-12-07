@@ -186,10 +186,11 @@ jobs:
 
       - name: Validate Caddy routing
         run: |
+          docker build --target caddy-runtime -f frontend/Dockerfile.prod -t fleetum-caddy:ci .
           docker run --rm \
             -e CADDY_EMAIL=ci@example.invalid \
             -v "${{ github.workspace }}/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
-            caddy:2-alpine \
+            fleetum-caddy:ci \
             caddy validate --config /etc/caddy/Caddyfile
 
       - name: Production dependency audit
