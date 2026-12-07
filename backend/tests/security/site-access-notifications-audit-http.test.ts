@@ -243,7 +243,7 @@ describe("E02 notifications and public audit views", () => {
   });
   it("blocks a queued contract after the requesting operator loses their site",async()=>{
     const delivery=await prisma.bookingContractDelivery.create({data:{tenantId:ids.a,bookingId:ids.localBooking,contractId:ids.localContract,channel:"EMAIL",recipient:"synthetic@example.invalid",subject:"Synthetic",body:"Synthetic"}});
-    const queued=await new EmailQueueService().enqueue({tenantId:ids.a,type:"BOOKING_CONTRACT",recipient:delivery.recipient,subject:delivery.subject!,body:delivery.body!,meta:{tenantId:ids.a,bookingId:ids.localBooking,contractId:ids.localContract,contractDeliveryId:delivery.id,actorUserId:ids.romeUser,siteAuthorization:{version:1,userId:ids.romeUser,allSites:false,siteIds:[ids.rome]}}});
+    const queued=await new ReadyEmailQueue().enqueue({tenantId:ids.a,type:"BOOKING_CONTRACT",recipient:delivery.recipient,subject:delivery.subject!,body:delivery.body!,meta:{tenantId:ids.a,bookingId:ids.localBooking,contractId:ids.localContract,contractDeliveryId:delivery.id,actorUserId:ids.romeUser,siteAuthorization:{version:1,userId:ids.romeUser,allSites:false,siteIds:[ids.rome]}}});
     const count=sent.length;await prisma.user.update({where:{id:ids.romeUser},data:{assignedSiteId:ids.milan}});
     try{
       await new EmailQueueService().processPending(new Date(),{ids:[queued.id],take:1});
