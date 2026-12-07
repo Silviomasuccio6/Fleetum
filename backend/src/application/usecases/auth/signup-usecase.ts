@@ -1,3 +1,4 @@
+import { assertNewPasswordLength } from "../../../shared/security/new-password.js";
 import bcrypt from "bcryptjs";
 import { PrismaUserRepository } from "../../../infrastructure/repositories/prisma-user-repository.js";
 import { prisma } from "../../../infrastructure/database/prisma/client.js";
@@ -22,6 +23,7 @@ export class SignupUseCase {
   ) {}
 
   async execute(input: SignupInput) {
+    assertNewPasswordLength(input.password);
     const globalExisting = await prisma.user.findFirst({ where: { email: input.email, deletedAt: null } });
     if (globalExisting) throw new AppError("Email già utilizzata", 409, "CONFLICT");
 

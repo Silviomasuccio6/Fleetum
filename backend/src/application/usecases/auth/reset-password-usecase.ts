@@ -1,3 +1,4 @@
+import { assertNewPasswordLength } from "../../../shared/security/new-password.js";
 import bcrypt from "bcryptjs";
 import { prisma } from "../../../infrastructure/database/prisma/client.js";
 import { lockUserForAuthMutation } from "../../../infrastructure/database/prisma/auth-user-lock.js";
@@ -26,6 +27,7 @@ export class ResetPasswordUseCase {
     }
 
     // Avoid the password-hash cost for clearly invalid or ineligible tokens.
+    assertNewPasswordLength(input.newPassword);
     const passwordHash = await bcrypt.hash(input.newPassword, 12);
 
     await prisma.$transaction(async (tx) => {

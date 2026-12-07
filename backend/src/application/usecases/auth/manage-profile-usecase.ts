@@ -1,3 +1,4 @@
+import { assertNewPasswordLength } from "../../../shared/security/new-password.js";
 import bcrypt from "bcryptjs";
 import { prisma } from "../../../infrastructure/database/prisma/client.js";
 import { lockUserForAuthMutation } from "../../../infrastructure/database/prisma/auth-user-lock.js";
@@ -34,6 +35,7 @@ export class ManageProfileUseCase {
     const validCurrent = await bcrypt.compare(input.currentPassword, user.passwordHash);
     if (!validCurrent) throw new AppError("Password attuale non valida", 400, "VALIDATION_ERROR");
 
+    assertNewPasswordLength(input.newPassword);
     const samePassword = await bcrypt.compare(input.newPassword, user.passwordHash);
     if (samePassword) throw new AppError("La nuova password deve essere diversa dalla precedente", 400, "VALIDATION_ERROR");
 

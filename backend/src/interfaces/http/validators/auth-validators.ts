@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { newTenantPasswordSchema } from "./new-password-schema.js";
 import { signupCompanySchema } from "./tenant-profile-validators.js";
 
 const trimString = (value: unknown) => (typeof value === "string" ? value.trim() : value);
@@ -20,12 +21,7 @@ export const signupSchema = z.object({
   adminRole: optionalText(80),
   privacyAccepted: z.boolean().optional().default(false),
   company: signupCompanySchema,
-  password: z
-    .string()
-    .min(8)
-    .regex(/[A-Z]/, "La password deve contenere almeno una maiuscola")
-    .regex(/[0-9]/, "La password deve contenere almeno un numero")
-    .regex(/[^A-Za-z0-9]/, "La password deve contenere almeno un carattere speciale")
+  password: newTenantPasswordSchema
 });
 
 export const loginSchema = z.object({
@@ -37,22 +33,12 @@ export const forgotPasswordSchema = z.object({ email: z.string().email() });
 
 export const resetPasswordSchema = z.object({
   token: z.string().min(10),
-  newPassword: z
-    .string()
-    .min(8)
-    .regex(/[A-Z]/, "La password deve contenere almeno una maiuscola")
-    .regex(/[0-9]/, "La password deve contenere almeno un numero")
-    .regex(/[^A-Za-z0-9]/, "La password deve contenere almeno un carattere speciale")
+  newPassword: newTenantPasswordSchema
 });
 
 export const acceptInviteSchema = z.object({
   token: z.string().min(10),
-  password: z
-    .string()
-    .min(8)
-    .regex(/[A-Z]/, "La password deve contenere almeno una maiuscola")
-    .regex(/[0-9]/, "La password deve contenere almeno un numero")
-    .regex(/[^A-Za-z0-9]/, "La password deve contenere almeno un carattere speciale"),
+  password: newTenantPasswordSchema,
   firstName: z.string().min(2).optional(),
   lastName: z.string().min(2).optional()
 });
@@ -64,11 +50,6 @@ export const updateProfileSchema = z.object({
 
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1),
-  newPassword: z
-    .string()
-    .min(8)
-    .regex(/[A-Z]/, "La password deve contenere almeno una maiuscola")
-    .regex(/[0-9]/, "La password deve contenere almeno un numero")
-    .regex(/[^A-Za-z0-9]/, "La password deve contenere almeno un carattere speciale"),
+  newPassword: newTenantPasswordSchema,
   logoutAllDevices: z.boolean().optional().default(false)
 });

@@ -1,3 +1,4 @@
+import { assertNewPasswordLength } from "../src/shared/security/new-password.js";
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
 import { PrismaClient, RoleKey } from "@prisma/client";
@@ -62,6 +63,8 @@ async function main() {
     throw new Error("DEMO_ADMIN_PASSWORD deve avere almeno 12 caratteri");
   }
   const demoAdminPassword = configuredDemoPassword || crypto.randomBytes(18).toString("base64url");
+
+  assertNewPasswordLength(demoAdminPassword);
 
   for (const key of permissionKeys) {
     await prisma.permission.upsert({
