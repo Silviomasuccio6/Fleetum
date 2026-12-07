@@ -35,8 +35,27 @@ COPY packages/commercial-plan-catalog packages/commercial-plan-catalog
 
 RUN npm run build -w frontend && npm run build -w website
 
-FROM caddy:2-alpine AS runtime
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS caddy-build
+WORKDIR /src
+COPY deploy/caddy/runtime/ ./
+ARG TARGETOS
+ARG TARGETARCH
+# Keep the standard Caddy modules and the build tags of the official binary.
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" GOTOOLCHAIN=local \
+    go build -mod=readonly -trimpath -buildvcs=false -tags=nobadger,nomysql,nopgx \
+    -ldflags="-s -w" -o /out/caddy . \
+    && go version -m /out/caddy > /tmp/caddy-build-info \
+    && awk '$1 == "dep" && $2 == "github.com/go-jose/go-jose/v3" { print "Unexpected go-jose v3 dependency"; exit 1 }' /tmp/caddy-build-info
 
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS caddy-runtime
+
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client libcrypto3 libssl3
+
+COPY --from=caddy-build /out/caddy /usr/bin/caddy
+RUN setcap cap_net_bind_service=+ep /usr/bin/caddy
+
+FROM caddy-runtime AS runtime
 COPY --from=build /app/frontend/dist /srv/fleetum
 COPY --from=build /app/website/out /srv/fleetum-website
 COPY --from=build /app/website/out/brand/ /srv/fleetum/brand/

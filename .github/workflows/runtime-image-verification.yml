@@ -1,0 +1,109 @@
+name: Runtime image verification
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - backend/Dockerfile.prod
+      - frontend/Dockerfile.prod
+      - deploy/caddy/**
+      - ops/ci-runtime-smoke.sh
+      - .github/workflows/runtime-image-verification.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime-image-verification-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify-images:
+    name: Build, scan and exercise AMD64 runtime images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build both final images from the revision under review
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          mkdir "$RUNNER_TEMP/runtime-proof"
+          ruby -ryaml -e '
+            steps = YAML.safe_load(File.read(ARGV[0])).fetch("jobs").fetch("build-images").fetch("steps")
+            puts steps.find { |step| step["id"] == "build_frontend" }.fetch("with").fetch("build-args")
+          ' .github/workflows/deploy-production.yml > "$RUNNER_TEMP/frontend.args"
+          for image in backend frontend; do
+            args=()
+            if [[ "$image" == frontend ]]; then
+              while IFS= read -r arg; do
+                [[ "$arg" =~ ^(VITE_|NEXT_PUBLIC_)[A-Z_]+=.+$ ]]
+                args+=(--build-arg "$arg")
+              done < "$RUNNER_TEMP/frontend.args"
+            fi
+            docker buildx build --platform linux/amd64 --provenance=false --load \
+              "${args[@]}" -f "$image/Dockerfile.prod" -t "fleetum-ci-$image:$SOURCE_SHA" \
+              --metadata-file "$RUNNER_TEMP/runtime-proof/$image.build.json" .
+          done
+
+      - name: Verify the scanner and download its advisory database
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 -o trivy-linux.tar.gz \
+            https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy-linux.tar.gz' | sha256sum --check
+          tar -xzf trivy-linux.tar.gz trivy
+          ./trivy image --cache-dir "$RUNNER_TEMP/trivy-cache" --download-db-only --no-progress
+          cp trivy-cache/db/metadata.json runtime-proof/advisory-db.json
+
+      - name: Scan immutable local images and verify package coverage
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$SOURCE_SHA" > runtime-proof/source.sha
+          for image in backend frontend; do
+            meta="runtime-proof/$image.build.json"
+            report="runtime-proof/$image.trivy.json"
+            config=$(jq -er '.["containerimage.config.digest"] | select(test("^sha256:[a-f0-9]{64}$"))' "$meta")
+            manifest=$(jq -er '.["containerimage.digest"] | select(test("^sha256:[a-f0-9]{64}$"))' "$meta")
+            test "$(docker image inspect -f '{{.Id}} {{.Os}}/{{.Architecture}}' "fleetum-ci-$image:$SOURCE_SHA")" = "$config linux/amd64"
+            ./trivy image --image-src docker --platform linux/amd64 --scanners vuln --offline-scan \
+              --cache-dir "$RUNNER_TEMP/trivy-cache" --skip-db-update --skip-java-db-update \
+              --disable-telemetry --no-progress --ignorefile /dev/null --list-all-pkgs \
+              --format json --output "$report" "$config"
+            language=node-pkg
+            if [[ "$image" == frontend ]]; then language=gobinary; fi
+            jq -e --arg config "$config" --arg lang "$language" '
+              .Metadata.ImageID == $config and
+              any(.Results[]; .Type == "alpine" and (.Packages | length) > 0) and
+              any(.Results[]; .Type == $lang and (.Packages | length) > 0)
+            ' "$report" > /dev/null
+            printf '%s — manifest `%s`, image ID `%s`\n' "$image" "$manifest" "$config" >> "$GITHUB_STEP_SUMMARY"
+            jq -r '[.Results[].Vulnerabilities[]?.Severity] | sort | group_by(.) | map("\(.[0]): \(length)") | join(", ")' "$report" >> "$GITHUB_STEP_SUMMARY"
+          done
+          jq -se 'all(.[]; all(.Results[].Vulnerabilities[]?; .Severity != "HIGH" and .Severity != "CRITICAL"))' runtime-proof/*.trivy.json
+
+      - name: Verify TLS and application routes on a private test network
+        run: bash ops/ci-runtime-smoke.sh | tee "$RUNNER_TEMP/runtime-proof/smoke.txt"
+        shell: bash
+
+      - name: Keep verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-image-proof-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/runtime-proof/
+          retention-days: 7
+          if-no-files-found: warn
