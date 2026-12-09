@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { getPublicHomeHref } from '../../routes/public-home';
 import { ArrowLeft, Moon, Sun } from 'lucide-react';
 import { getStoredTheme, setTheme } from '../../../infrastructure/theme/theme-manager';
 import { useFleetumLanguage } from '../../i18n/fleetum-language';
@@ -10,7 +10,31 @@ export function AccessBrandBar() {
   const [theme, setMode] = useState(getStoredTheme);
   const { language } = useFleetumLanguage();
   const backLabel = language === "en" ? "Back to website" : "Torna al sito";
-  return <nav className="access-brand-bar" aria-label="Navigazione accesso"><Link to="/" className="access-brand"><img src={theme === "dark" ? "/brand/fleetum-symbol-for-dark-bg.svg" : "/brand/fleetum-symbol-color.svg"} alt=""/><span>Fleetum</span></Link><div><Link to="/" className="access-back" aria-label={backLabel}><ArrowLeft aria-hidden="true" size={16}/><span>{backLabel}</span></Link><FleetumLanguageSwitcher/><button type="button" className="access-theme" aria-label={language === "en" ? "Change colour theme" : "Cambia tema"} onClick={() => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); setMode(next); }}>{theme === 'dark' ? <Sun aria-hidden="true" size={18}/> : <Moon aria-hidden="true" size={18}/>}</button></div></nav>;
+  const publicHome = getPublicHomeHref();
+  return (
+    <nav className="access-brand-bar" aria-label="Navigazione accesso">
+      <a href={publicHome} className="access-brand">
+        <img src={theme === "dark" ? "/brand/fleetum-symbol-for-dark-bg.svg" : "/brand/fleetum-symbol-color.svg"} alt="" />
+        <span>Fleetum</span>
+      </a>
+      <div>
+        <a href={publicHome} className="access-back">
+          <ArrowLeft aria-hidden="true" size={16} />
+          <span>{backLabel}</span>
+        </a>
+        <FleetumLanguageSwitcher />
+        <button type="button" className="access-theme"
+          aria-label={language === "en" ? "Change colour theme" : "Cambia tema"}
+          onClick={() => {
+            const next = theme === "dark" ? "light" : "dark";
+            setTheme(next);
+            setMode(next);
+          }}>
+          {theme === "dark" ? <Sun aria-hidden="true" size={18} /> : <Moon aria-hidden="true" size={18} />}
+        </button>
+      </div>
+    </nav>
+  );
 }
 export function AccessShell({title,description,wide=false,children}:{title:string;description:string;wide?:boolean;children:ReactNode}) {
   return <main className={`workspace-shell access-shell${wide?' access-shell-wide':''}`}><div className="access-workspace"><AccessBrandBar/><section className="access-card"><header className="access-header"><p className="workspace-eyebrow">ACCESSO FLEETUM</p><h1>{title}</h1><p>{description}</p></header>{children}</section></div></main>;
