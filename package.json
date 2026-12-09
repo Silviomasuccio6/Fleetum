@@ -37,6 +37,9 @@
     "verify:ui-booking": "node ops/verify-ui-booking.mjs"
   },
   "overrides": {
+    "exceljs": {
+      "unzipper": "0.12.5"
+    },
     "@prisma/config": {
       "effect": "3.22.1"
     },
