@@ -117,7 +117,13 @@ export const SignupPage = () => {
   const [passwordVisible, setPasswordVisible] = useState(false);
   const lock = useRef(false), createdAccount = useRef<string | null>(null), alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  useEffect(() => { document.getElementById("signup-step-title")?.focus(); }, [currentStep]);
+  const previousStep = useRef(currentStep);
+  useEffect(() => {
+    if (previousStep.current !== currentStep) {
+      previousStep.current = currentStep;
+      document.getElementById("signup-step-title")?.focus();
+    }
+  }, [currentStep]);
 
   const apiBaseUrl = getApiBaseUrl();
   const googleAuthUrl = (import.meta.env.VITE_GOOGLE_AUTH_URL as string | undefined) ?? `${apiBaseUrl}/auth/google`;
@@ -382,7 +388,10 @@ export const SignupPage = () => {
               <div className="premium-signup-stepper" style={signupProgressStyle} aria-label="Avanzamento registrazione">
                 <div className="premium-signup-stepper__meta">
                   <span>Registrazione guidata</span>
-                  <strong>{`Passaggio ${currentStep + 1} di ${SIGNUP_STEPS.length}`}</strong>
+                  <strong>
+                    <span>{`Passaggio ${currentStep + 1} di ${SIGNUP_STEPS.length}`}</span>
+                    <span className="signup-current-step"><span aria-hidden="true"> · </span><span>{SIGNUP_STEPS[currentStep].title}</span></span>
+                  </strong>
                 </div>
                 <div className="premium-signup-stepper__track" aria-hidden>
                   <span />

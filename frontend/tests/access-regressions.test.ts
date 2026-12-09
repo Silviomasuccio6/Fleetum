@@ -67,23 +67,41 @@ function accessHelpers():any{const root=new URL('../src/presentation/pages/auth/
 test('access copy returns to Italian without changing its meaning',()=>{for(const text of ['Recupera la password','Email di accesso','Accetta l’invito','Imposta la nuova password','Richiedi un nuovo collegamento','Controlla i campi evidenziati prima di continuare.']){const english=translateText(text,'en');assert.notEqual(english,text);assert.equal(reverseTranslateText(english),text)}});
 test('signup progress translates and reverses as one message',()=>{for(let step=1;step<=3;step++){assert.equal(translateText(`Passaggio ${step} di 3`,'en'),`Step ${step} of 3`);assert.equal(reverseTranslateText(`Step ${step} of 3`),`Passaggio ${step} di 3`)}});
 
-test("the login return link opens the public site from the app subdomain", () => {
-  const component = new URL("../src/features/auth/components/AuthBackToWebsite.tsx", import.meta.url);
-  const compiled = ts.transpileModule(readFileSync(component, "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX }
-  }).outputText;
-
-  for (const [location, destination] of [
-    ["https://app.fleetum.it/login", "https://fleetum.it/"],
-    ["https://fleetum.it/login", "/"],
-    ["http://localhost:5173/login", "/"]
-  ]) {
-    const exports: { AuthBackToWebsite?: () => { props: { href: string } } } = {};
-    runInNewContext(compiled, {
-      exports,
-      window: { location: new URL(location) },
-      require: () => ({ jsx: (_type: string, props: unknown) => ({ props }), jsxs: (_type: string, props: unknown) => ({ props }) })
-    });
-    assert.equal(exports.AuthBackToWebsite?.().props.href, destination);
+test("login, signup and recovery headers return to the public home", async () => {
+  const { registerHooks } = await import("node:module");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { StaticRouter } = await import("react-router-dom");
+  const styles = registerHooks({
+    load(url, context, next) {
+      return url.endsWith(".css")
+        ? { format: "module", source: "export {};", shortCircuit: true }
+        : next(url, context);
+    }
+  });
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  try {
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null } });
+    const { AccessBrandBar } = await import("../src/presentation/components/layout/access-shell");
+    const { AuthBackToWebsite } = await import("../src/features/auth/components/AuthBackToWebsite");
+    for (const [origin, expected] of [
+      ["https://app.fleetum.it", "https://fleetum.it/"],
+      ["https://fleetum.it", "/"],
+      ["http://localhost:5173", "/"]
+    ]) {
+      Object.defineProperty(globalThis, "window", {
+        configurable: true, value: { location: new URL("/signup?next=%2Fbooking", origin) }
+      });
+      const html = renderToStaticMarkup(React.createElement(StaticRouter, { location: "/signup" },
+        React.createElement(AccessBrandBar), React.createElement(AuthBackToWebsite)));
+      const links = Array.from(html.matchAll(/<a\b[^>]*\bhref="([^"]*)"[^>]*>/g), match => match[1]);
+      assert.deepEqual(links, [expected, expected, expected], origin);
+    }
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+    if (previousStorage) Object.defineProperty(globalThis, "localStorage", previousStorage);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+    styles.deregister();
   }
 });

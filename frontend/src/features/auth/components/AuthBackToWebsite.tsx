@@ -1,12 +1,11 @@
 import { ArrowLeft } from "lucide-react";
+import { getPublicHomeHref } from "../../../presentation/routes/public-home";
 
 export const AuthBackToWebsite = () => {
-  const isProductionApp = typeof window !== "undefined" && window.location.hostname === "app.fleetum.it";
-
   return (
     <a
       className="premium-login-back-link"
-      href={isProductionApp ? "https://fleetum.it/" : "/"}
+      href={getPublicHomeHref()}
       data-cursor="hover"
       aria-label="Torna al sito Fleetum"
     >
