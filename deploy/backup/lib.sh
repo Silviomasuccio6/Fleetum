@@ -39,7 +39,8 @@ json_escape() {
   value="${value//\\/\\\\}"
   value="${value//\"/\\\"}"
   value="${value//$'\n'/\\n}"
-  value="${value//$'\r'/}"
+  value="${value//$'\r'/\\r}"
+  value="${value//$'\t'/\\t}"
   printf '%s' "$value"
 }
 
@@ -54,13 +55,31 @@ verify_backup_file() {
   fi
 }
 
-notify_backup_failure() {
-  local message="$1"
-  local subject="${BACKUP_ALERT_SUBJECT:-Fleetum backup failure}"
+send_backup_email() {
+  local kind="$1" subject="$2" message="$3"
   local recipient="${BACKUP_ALERT_EMAIL:-${PLATFORM_ALERT_EMAILS:-}}"
   recipient="${recipient%%,*}"
   local resend_key="${RESEND_API_KEY:-}"
   local resend_from="${RESEND_FROM:-Fleetum Backups <no-reply@fleetum.it>}"
+  if [ -n "$resend_key" ] && [ -n "$recipient" ] && command -v curl >/dev/null 2>&1; then
+    local renderer html_part
+    renderer="$(dirname "${BASH_SOURCE[0]}")/render-operational-email.py"
+    html_part="$(printf '%s' "$message" | python3 "$renderer" "$kind")" || html_part=""
+    local resend_from_json recipient_json subject_json message_json
+    resend_from_json="$(json_escape "$resend_from")"
+    recipient_json="$(json_escape "$recipient")"
+    subject_json="$(json_escape "$subject")"
+    message_json="$(json_escape "$message")"
+    curl -fsS -X POST 'https://api.resend.com/emails' \
+      -H "Authorization: Bearer $resend_key" \
+      -H 'Content-Type: application/json' \
+      --data "{\"from\":\"$resend_from_json\",\"to\":[\"$recipient_json\"],\"subject\":\"$subject_json\",\"text\":\"$message_json\"$html_part}" >/dev/null || true
+  fi
+}
+
+notify_backup_failure() {
+  local message="$1"
+  local subject="${BACKUP_ALERT_SUBJECT:-Fleetum backup failure}"
   local webhook_url="${BACKUP_ALERT_WEBHOOK_URL:-}"
 
   if [ -n "$webhook_url" ] && command -v curl >/dev/null 2>&1; then
@@ -71,17 +90,7 @@ notify_backup_failure() {
       --data "{\"text\":\"$webhook_text\"}" >/dev/null || true
   fi
 
-  if [ -n "$resend_key" ] && [ -n "$recipient" ] && command -v curl >/dev/null 2>&1; then
-    local resend_from_json recipient_json subject_json message_json
-    resend_from_json="$(json_escape "$resend_from")"
-    recipient_json="$(json_escape "$recipient")"
-    subject_json="$(json_escape "$subject")"
-    message_json="$(json_escape "$message")"
-    curl -fsS -X POST 'https://api.resend.com/emails' \
-      -H "Authorization: Bearer $resend_key" \
-      -H 'Content-Type: application/json' \
-      --data "{\"from\":\"$resend_from_json\",\"to\":[\"$recipient_json\"],\"subject\":\"$subject_json\",\"text\":\"$message_json\"}" >/dev/null || true
-  fi
+  send_backup_email backup-failure "$subject" "$message"
 }
 
 notify_backup_success() {
@@ -90,21 +99,7 @@ notify_backup_success() {
     return 0
   fi
   local subject="${BACKUP_SUCCESS_SUBJECT:-Fleetum backup success}"
-  local recipient="${BACKUP_ALERT_EMAIL:-${PLATFORM_ALERT_EMAILS:-}}"
-  recipient="${recipient%%,*}"
-  local resend_key="${RESEND_API_KEY:-}"
-  local resend_from="${RESEND_FROM:-Fleetum Backups <no-reply@fleetum.it>}"
-  if [ -n "$resend_key" ] && [ -n "$recipient" ] && command -v curl >/dev/null 2>&1; then
-    local resend_from_json recipient_json subject_json message_json
-    resend_from_json="$(json_escape "$resend_from")"
-    recipient_json="$(json_escape "$recipient")"
-    subject_json="$(json_escape "$subject")"
-    message_json="$(json_escape "$message")"
-    curl -fsS -X POST 'https://api.resend.com/emails' \
-      -H "Authorization: Bearer $resend_key" \
-      -H 'Content-Type: application/json' \
-      --data "{\"from\":\"$resend_from_json\",\"to\":[\"$recipient_json\"],\"subject\":\"$subject_json\",\"text\":\"$message_json\"}" >/dev/null || true
-  fi
+  send_backup_email backup-success "$subject" "$message"
 }
 
 require_offsite_config() {

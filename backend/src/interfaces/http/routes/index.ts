@@ -1,3 +1,4 @@
+import { demoRequestHtml } from "../../../infrastructure/email/operational-email.js";
 import { contractSigningPublicRoutes } from "./contract-signing-routes.js";
 import { requireCompanyResourceView } from "../middlewares/company-resources.js";
 import { requirePermissions } from "../middlewares/permissions.js";
@@ -334,6 +335,7 @@ export const handlePublicDemoRequest = async (req: Request, res: Response) => {
       subject: `Nuova demo Fleetum - ${input.companyName}`,
       body,
       meta: {
+        html: demoRequestHtml(input, lead.createdAt),
         source: input.source,
         companyName: input.companyName,
         fullName: input.fullName,

@@ -140,10 +140,16 @@ send_resend_alert() {
     return 0
   fi
 
+  local kind renderer html_part
+  kind="disk-warning"
+  if [ "$level" = "CRITICAL" ]; then kind="disk-critical"; fi
+  renderer="$(dirname "${BASH_SOURCE[0]}")/../backup/render-operational-email.py"
+  html_part="$(printf '%s' "$message" | python3 "$renderer" "$kind" "${usage}%")" || html_part=""
+
   curl -fsS --max-time 20 -X POST 'https://api.resend.com/emails' \
     -H "Authorization: Bearer $resend_key" \
     -H 'Content-Type: application/json' \
-    --data "{\"from\":\"$(json_escape "$resend_from")\",\"to\":[\"$(json_escape "$recipient")\"],\"subject\":\"$(json_escape "$subject")\",\"text\":\"$(json_escape "$message")\"}" \
+    --data "{\"from\":\"$(json_escape "$resend_from")\",\"to\":[\"$(json_escape "$recipient")\"],\"subject\":\"$(json_escape "$subject")\",\"text\":\"$(json_escape "$message")\"$html_part}" \
     >/dev/null
 }
 

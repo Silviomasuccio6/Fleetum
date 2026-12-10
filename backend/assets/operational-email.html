@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark"><title>{{title}}</title>
+</head>
+<body style="margin:0;background:#07111f;color:#e6ecf2;font-family:Inter,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#07111f" style="background-color:#07111f;background-image:radial-gradient(ellipse at 18% 0%,rgba(37,99,255,.26),transparent 55%),radial-gradient(ellipse at 92% 18%,rgba(0,184,169,.16),transparent 55%);">
+    <tr><td align="center" style="padding:32px 12px;">
+      <!--[if mso]><table role="presentation" width="600"><tr><td><![endif]-->
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#101d30" style="width:100%;max-width:600px;table-layout:fixed;border:1px solid #2b3d55;border-radius:26px;background-color:#101d30;">
+        <tr><td style="padding:26px 26px 0;font-size:15px;line-height:22px;color:#bdcbe0;"><b style="color:#ffffff;font-size:19px;letter-spacing:-.7px;">Fleetum</b> &nbsp;/&nbsp; {{area}}</td></tr>
+        <tr><td style="padding:22px 26px 18px;">
+          <h1 style="margin:0;color:#ffffff;font-size:29px;line-height:1.16;letter-spacing:-.8px;">{{title}}</h1>
+          <p style="margin:10px 0 0;color:#bac7d9;font-size:15px;line-height:1.55;">{{intro}}</p>
+        </td></tr>
+        <tr><td style="padding:0 24px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#091422" style="width:100%;table-layout:fixed;border:1px solid #30445c;border-radius:17px;background-color:#091422;">
+            <tr><td style="padding:17px 18px 20px;overflow-wrap:anywhere;word-break:break-word;">
+              <p style="margin:0 0 7px;color:{{accent}};font-size:13px;font-weight:bold;line-height:1.45;">{{focusLabel}}</p>
+              <p style="margin:0;color:#ffffff;font-size:19px;font-weight:bold;line-height:1.45;">{{focus}}</p>
+            </td></tr>
+          </table>
+        </td></tr>
+        <tr><td style="padding:6px 26px 0;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;">
+            {{#rows}}<tr><td style="padding:9px 0;border-bottom:1px solid #28394e;overflow-wrap:anywhere;word-break:break-word;">
+              <p style="margin:0;color:#a8b8cd;font-size:12px;line-height:1.5;">{{label}}</p>
+              <p style="margin:1px 0 0;color:#edf3f9;font-size:15px;line-height:1.5;">{{value}}</p>
+            </td></tr>{{/rows}}
+          </table>
+        </td></tr>
+        <tr><td style="padding:17px 26px 24px;color:#adbed3;font-size:13px;line-height:1.55;">{{footer}}</td></tr>
+      </table>
+      <!--[if mso]></td></tr></table><![endif]-->
+    </td></tr>
+  </table>
+</body></html>
