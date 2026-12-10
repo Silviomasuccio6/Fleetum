@@ -482,6 +482,7 @@ jobs:
             echo "::error::Remote deploy user or application path contains unsupported characters."
             exit 1
           fi
+          install -m 0644 backend/assets/operational-email.html deploy/backup/operational-email.html
           rsync -az --delete \
             --include 'docker-compose.prod.yml' \
             --include 'docker-compose.prod.shared.yml' \
@@ -492,6 +493,8 @@ jobs:
             --include 'deploy/caddy/Caddyfile.staging-ingress' \
             --include 'deploy/backup/' \
             --include 'deploy/backup/*.sh' \
+            --include 'deploy/backup/render-operational-email.py' \
+            --include 'deploy/backup/operational-email.html' \
             --include 'deploy/backup/check-uploads-references.py' \
             --include 'deploy/backup/*.md' \
             --include 'deploy/scripts/' \

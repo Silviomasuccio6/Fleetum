@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildConsentedDemoAnalyticsEvent } from "../src/application/services/public-demo-analytics-service.js";
 import { prisma } from "../src/infrastructure/database/prisma/client.js";
+import type { QueueEmailInput } from "../src/infrastructure/email/email-queue-service.js";
 import { emailQueueCronService, handlePublicDemoRequest } from "../src/interfaces/http/routes/index.js";
 import { publicDemoRequestSchema } from "../src/interfaces/http/validators/public-validators.js";
 
@@ -69,7 +70,11 @@ test("demo accepts an email that is already leased and still pending", async () 
     return { id: input.where.id, ...input.data };
   };
   (prisma.emailQueue as any).findUnique = async () => ({ status: "PENDING", lastError: null, meta: null });
-  (emailQueueCronService as any).enqueue = async () => ({ id: "queue_pending" });
+  let queued: QueueEmailInput | undefined;
+  (emailQueueCronService as any).enqueue = async (input: QueueEmailInput) => {
+    queued = input;
+    return { id: "queue_pending" };
+  };
   (emailQueueCronService as any).processPending = async () => ({ processed: 0 });
 
   const response = {
@@ -99,6 +104,10 @@ test("demo accepts an email that is already leased and still pending", async () 
     assert.equal((response.body as any).delivery.status, "PENDING");
     assert.equal((response.body as any).delivery.queueEmailId, "queue_pending");
     assert.equal(persistedDeliveryStatus, "PENDING");
+    assert.equal(queued?.meta?.replyTo, baseRequest.email);
+    assert.equal(queued?.type, "PUBLIC_DEMO_REQUEST");
+    assert.match(queued?.body ?? "", /Azienda: Autonoleggio Demo/);
+    assert.match(String(queued?.meta?.html), /Azienda da ricontattare/);
   } finally {
     (prisma as any).$transaction = originalTransaction;
     (prisma.demoLead as any).update = originalLeadUpdate;

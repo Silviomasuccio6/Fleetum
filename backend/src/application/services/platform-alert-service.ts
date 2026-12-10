@@ -1,3 +1,4 @@
+import { platformAlertHtml } from "../../infrastructure/email/operational-email.js";
 import { env } from "../../shared/config/env.js";
 import { emailSender } from "../../infrastructure/email/email-sender.js";
 
@@ -48,7 +49,8 @@ export class PlatformAlertService {
         await emailSender.send({
           to: recipient,
           subject,
-          text: lines.join("\n")
+          text: lines.join("\n"),
+          html: platformAlertHtml(input, occurredAt)
         });
       } catch {
         // Alerts should never block platform operations.
