@@ -31,12 +31,10 @@ type Attribution = {
 let lastPageViewFingerprint = "";
 let lastPageViewAt = 0;
 
-const newTrackingId = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-
 const trackingId = (storage: Storage, key: string) => {
   const existing = storage.getItem(key);
   if (existing) return existing;
-  const fresh = newTrackingId();
+  const fresh = crypto.randomUUID();
   storage.setItem(key, fresh);
   return fresh;
 };
@@ -84,6 +82,11 @@ export const getConsentedPublicAnalyticsContext = () => {
   const choice = syncAnalyticsPreference();
   if (!choice) return undefined;
   try {
+    if (typeof globalThis.crypto?.randomUUID !== "function") {
+      clearAnalyticsSession();
+      window.localStorage.removeItem(visitorKey);
+      return undefined;
+    }
     const visitorId = trackingId(window.localStorage, visitorKey);
     if (window.sessionStorage.getItem(sessionGrantKey) !== visitorId) {
       clearAnalyticsSession();
@@ -94,7 +97,7 @@ export const getConsentedPublicAnalyticsContext = () => {
       consentVersion: COOKIE_CONSENT_VERSION, referrer: safeReferrer(), ...currentAttribution()
     };
   } catch {
-    // Statistics are optional when browser storage is unavailable or full.
+    // Statistics are optional when Web Crypto or storage is unavailable.
     clearAnalyticsSession();
     try { window.localStorage.removeItem(visitorKey); } catch { /* Storage blocked. */ }
     return undefined;

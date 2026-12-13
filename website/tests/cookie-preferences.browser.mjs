@@ -107,6 +107,55 @@ async function consentFixture(t) {
   return { context, events };
 }
 
+async function checkDemoRetry(t, mode) {
+  const { context, events } = await consentFixture(t);
+  await context.addInitScript((mode) => {
+    if (mode === "no crypto") Object.defineProperty(window, "crypto", { value: undefined });
+    else Object.defineProperty(crypto, "randomUUID", { value: undefined });
+  }, mode);
+  const submissions = [];
+  await context.route("**/public/demo-request", async (route) => {
+    const request = route.request();
+    const headers = {
+      "access-control-allow-origin": origin,
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-headers": "content-type, x-idempotency-key",
+    };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    submissions.push({ key: request.headers()["x-idempotency-key"], body: request.postDataJSON() });
+    const ok = submissions.length === 2;
+    await route.fulfill({ status: ok ? 202 : 503, headers, json: { ok } });
+  });
+  const page = await context.newPage();
+  await page.goto(origin + "/demo/?plan=pro&utm_source=fixture");
+  await banner(page).getByRole("button", { name: "Accetta statistiche" }).click();
+  await handle(page).waitFor();
+  await page.locator("#name").fill("Operatore QA");
+  await page.locator("#email").fill("demo@example.test");
+  await page.getByRole("button", { name: "Continua", exact: true }).click();
+  await page.locator("#company").fill("Noleggio QA");
+  await page.locator('input[name="privacy"]').check();
+  const submit = page.getByRole("button", { name: "Invia richiesta", exact: true });
+  await submit.click();
+  await expect(page.getByText(/Non è stato possibile confermare/)).toBeVisible();
+  await submit.click();
+  await expect(page.getByRole("heading", { name: "Richiesta ricevuta" })).toBeVisible();
+  assert.equal(submissions.length, 2);
+  assert.match(submissions[0].key, /^[A-Za-z0-9._:-]{8,128}$/);
+  assert.deepEqual(submissions[1], submissions[0]);
+  assert.equal(submissions[0].body.consentAnalytics, false);
+  assert.equal(submissions[0].body.visitorId, undefined);
+  assert.equal(submissions[0].body.sessionId, undefined);
+  assert.equal(events.length, 0);
+  assert.deepEqual(await snapshot(page), { visitor: null, session: null, campaign: null, locale: null });
+}
+
+test("demo retries with one key and no analytics when UUID generation is unavailable", async (t) => {
+  for (const mode of ["no randomUUID", "no crypto"]) {
+    await t.test(mode, (t) => checkDemoRetry(t, mode));
+  }
+});
+
 test("closing uses only necessary storage; consent and withdrawal cover all open tabs", async (t) => {
   const { context, events } = await consentFixture(t);
   const a = await context.newPage();

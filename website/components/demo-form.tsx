@@ -13,6 +13,7 @@ import {
   getPublicApiBaseUrl,
 } from "../lib/public-api";
 import { trackPublicEvent } from "../lib/public-analytics";
+import { createDemoRequestKey } from "../lib/demo-request-key";
 import { plans } from "../lib/site-data";
 
 type FormErrors = Partial<
@@ -215,15 +216,14 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
       consentAnalytics: Boolean(analyticsContext),
       ...(analyticsContext ?? {}),
     };
-    const requestFingerprint = JSON.stringify(contact);
-    if (requestRef.current?.fingerprint !== requestFingerprint) {
-      requestRef.current = { fingerprint: requestFingerprint, key: globalThis.crypto.randomUUID() };
-    }
-
     submissionInFlight.current = true;
     setIsSubmitting(true);
 
     try {
+      const requestFingerprint = JSON.stringify(contact);
+      if (requestRef.current?.fingerprint !== requestFingerprint) {
+        requestRef.current = { fingerprint: requestFingerprint, key: createDemoRequestKey() };
+      }
       const response = await fetch(
         `${getPublicApiBaseUrl()}/public/demo-request`,
         {

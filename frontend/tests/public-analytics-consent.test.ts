@@ -24,7 +24,7 @@ test("app preference controls network and storage across refusal, revocation, su
   const primary = tab(), other = tab();
   const document = Object.assign(new EventTarget(), { referrer: "https://referrer.example.test/path" });
   const requests: Record<string, unknown>[] = [];
-  const original = Object.fromEntries(["window", "document", "fetch"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis,key)]));
+  const original = Object.fromEntries(["window", "document", "fetch", "crypto"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis,key)]));
   function setGlobal(key: string, value: unknown) {
     Object.defineProperty(globalThis, key, { configurable: true, value });
   }
@@ -65,6 +65,17 @@ test("app preference controls network and storage across refusal, revocation, su
   assert.equal(requests.length,0);
   assert.equal(saveCookieConsent(true),true);
   assert.equal(requests.length,0,"no historical page view on acceptance");
+  const browserCrypto = globalThis.crypto;
+  for (const unavailable of [undefined, {}, { randomUUID() { throw new Error("blocked"); } }]) {
+    setGlobal("crypto", unavailable);
+    trackPublicEvent("SIGNUP_STARTED");
+    assert.equal(getConsentedPublicAnalyticsContext(), undefined);
+    assert.equal(requests.length, 0);
+    assert.equal(localStorage.getItem(visitorKey), null);
+    expectClear(primary.sessionStorage);
+    assert.equal(readCookieConsent()?.analytics, true);
+  }
+  setGlobal("crypto", browserCrypto);
   trackPublicEvent("PAGE_VIEW");
   assert.equal(requests.length,1);
   assert.equal(requests[0].consentVersion, COOKIE_CONSENT_VERSION);

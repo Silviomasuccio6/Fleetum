@@ -123,13 +123,6 @@ export function isDoNotTrackEnabled() {
   );
 }
 
-function newTrackingId() {
-  return (
-    crypto.randomUUID?.() ??
-    `fleetum-${Date.now()}-${Math.random().toString(16).slice(2)}`
-  );
-}
-
 function getOrCreateStorageId(
   storage: Storage,
   key: string,
@@ -137,7 +130,7 @@ function getOrCreateStorageId(
   const existing = storage.getItem(key);
   if (existing && trackingIdPattern.test(existing)) return existing;
 
-  const created = newTrackingId();
+  const created = crypto.randomUUID();
   storage.setItem(key, created);
   return created;
 }
@@ -149,7 +142,7 @@ function sessionForVisitor(visitorId: string) {
   const existing = storedSession(visitorId);
   if (existing) return existing;
   storage.removeItem(attributionStorageKey);
-  const sessionId = newTrackingId();
+  const sessionId = crypto.randomUUID();
   storage.setItem(sessionStorageKey, JSON.stringify({ visitorId, sessionId }));
   return sessionId;
 }
@@ -204,11 +197,11 @@ export function getConsentedPublicAnalyticsContext():
   | PublicAnalyticsContext
   | undefined {
   if (typeof window === "undefined") return undefined;
-  if (!hasAnalyticsConsent()) {
-    clearPublicAnalyticsStorage();
-    return undefined;
-  }
   try {
+    if (!hasAnalyticsConsent() || typeof globalThis.crypto?.randomUUID !== "function") {
+      clearPublicAnalyticsStorage();
+      return undefined;
+    }
     const visitorId = getOrCreateStorageId(window.localStorage, visitorStorageKey);
     const sessionId = sessionForVisitor(visitorId);
     return { consentVersion: COOKIE_CONSENT_VERSION, visitorId, sessionId, ...currentAttribution() };
