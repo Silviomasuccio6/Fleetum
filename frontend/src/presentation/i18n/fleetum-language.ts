@@ -1804,12 +1804,13 @@ export const placeholderTranslationsItEn = PLACEHOLDER_TRANSLATIONS_IT_EN;
 
 export function getFleetumLanguage(): FleetumLanguage {
   if (typeof window === "undefined") return "it";
-  return localStorage.getItem(FLEETUM_LANGUAGE_STORAGE_KEY) === "en" ? "en" : "it";
+  try { return localStorage.getItem(FLEETUM_LANGUAGE_STORAGE_KEY) === "en" ? "en" : "it"; }
+  catch { return typeof document !== "undefined" && document.documentElement.lang === "en" ? "en" : "it"; }
 }
 
 export function setFleetumLanguage(language: FleetumLanguage) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(FLEETUM_LANGUAGE_STORAGE_KEY, language);
+  try { localStorage.setItem(FLEETUM_LANGUAGE_STORAGE_KEY, language); } catch { /* Use this language for the current page. */ }
   document.documentElement.lang = language;
   window.dispatchEvent(new CustomEvent(FLEETUM_LANGUAGE_EVENT, { detail: { language } }));
 }

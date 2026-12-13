@@ -22,10 +22,15 @@ const detectBrowser = (userAgent = "") => {
 export const buildConsentedDemoAnalyticsEvent = (input: {
   input: PublicDemoRequestInput;
   leadId: string;
+  previousVisit?: { visitorId: string | null; sessionId: string | null };
   ip?: string | null;
   userAgent?: string | null;
 }): Prisma.WebsiteEventUncheckedCreateInput | null => {
   if (!input.input.consentAnalytics) return null;
+  const visitorId = privacyHash(input.input.visitorId);
+  const sessionId = privacyHash(input.input.sessionId);
+  if (input.previousVisit && (!visitorId || input.previousVisit.visitorId !== visitorId ||
+      (input.previousVisit.sessionId ?? undefined) !== sessionId)) return null;
 
   const userAgent = input.userAgent ?? "";
   return {
@@ -38,8 +43,8 @@ export const buildConsentedDemoAnalyticsEvent = (input: {
     utmContent: input.input.utmContent,
     utmTerm: input.input.utmTerm,
     consentAnalytics: true,
-    visitorId: input.input.visitorId ? privacyHash(input.input.visitorId) : undefined,
-    sessionId: input.input.sessionId ? privacyHash(input.input.sessionId) : undefined,
+    visitorId,
+    sessionId,
     ipHash: privacyHash(input.ip),
     userAgentHash: privacyHash(userAgent),
     deviceType: detectDevice(userAgent),
@@ -47,7 +52,7 @@ export const buildConsentedDemoAnalyticsEvent = (input: {
     metadata: {
       source: input.input.source,
       leadId: input.leadId,
-      consentVersion: "cookie-preferences-v1"
+      consentVersion: input.input.consentVersion ?? "cookie-preferences-v1"
     } as Prisma.InputJsonObject
   };
 };

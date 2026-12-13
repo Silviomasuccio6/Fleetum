@@ -3,7 +3,8 @@ import bcrypt from "bcryptjs";
 import { PrismaUserRepository } from "../../../infrastructure/repositories/prisma-user-repository.js";
 import { prisma } from "../../../infrastructure/database/prisma/client.js";
 import { AppError } from "../../../shared/errors/app-error.js";
-import { SignupInput } from "../../dtos/auth-dto.js";
+import { PrivacyNoticeService } from "../../services/privacy-notice-service.js";
+import { SignupInput, SIGNUP_PRIVACY_VERSION } from "../../dtos/auth-dto.js";
 import { getPlanMonthlyPrice } from "../../services/feature-entitlements-service.js";
 import { TenantProfileService } from "../../services/tenant-profile-service.js";
 import { upsertTenantSubscription } from "../../services/tenant-subscription-service.js";
@@ -19,7 +20,8 @@ type SocialSignupInput = {
 export class SignupUseCase {
   constructor(
     private readonly userRepository: PrismaUserRepository,
-    private readonly tenantProfileService: TenantProfileService = new TenantProfileService()
+    private readonly tenantProfileService: TenantProfileService = new TenantProfileService(),
+    private readonly privacyNoticeService: PrivacyNoticeService = new PrivacyNoticeService()
   ) {}
 
   async execute(input: SignupInput) {
@@ -27,6 +29,9 @@ export class SignupUseCase {
     const globalExisting = await prisma.user.findFirst({ where: { email: input.email, deletedAt: null } });
     if (globalExisting) throw new AppError("Email già utilizzata", 409, "CONFLICT");
 
+    const signupNotice = input.privacyAccepted && input.privacyNoticeVersion === SIGNUP_PRIVACY_VERSION
+      ? await this.privacyNoticeService.ensureSignupNotice()
+      : undefined;
     const tenant = await prisma.tenant.create({
       data: {
         name: input.company?.tradeName ?? input.tenantName,
@@ -43,6 +48,7 @@ export class SignupUseCase {
       passwordHash,
       firstName: input.firstName,
       lastName: input.lastName,
+      signupNotice,
       roleKey: "ADMIN"
     });
 

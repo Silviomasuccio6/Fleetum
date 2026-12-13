@@ -57,6 +57,7 @@ test("public demo request rejects invalid email and unsafe oversize payload", ()
 test("public analytics event accepts privacy-safe attribution fields", () => {
   const parsed = publicAnalyticsEventSchema.parse({
     eventType: "CTA_CLICK",
+    consentVersion: "2026-12-13",
     path: "/prezzi",
     referrer: "https://google.com",
     visitorId: "visitor-12345678",
@@ -76,8 +77,15 @@ test("public analytics event accepts privacy-safe attribution fields", () => {
   });
 
   assert.equal(parsed.consentAnalytics, true);
+  assert.equal(parsed.consentVersion, "2026-12-13");
   assert.equal(parsed.utmContent, "hero");
   assert.equal(parsed.visitorId, "visitor-12345678");
+});
+
+test("analytics reject an unknown consent version", () => {
+  assert.equal(publicAnalyticsEventSchema.safeParse({
+    eventType: "PAGE_VIEW", path: "/", consentVersion: "other"
+  }).success, false);
 });
 
 test("public analytics event defaults to no consent and rejects unsafe metadata", () => {

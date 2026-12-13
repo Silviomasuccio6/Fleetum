@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../components/cookie-handle.css";
 
 :root {
   --navy-950: #030b16;
@@ -2690,7 +2691,7 @@ img {
   justify-content: space-between;
   gap: 28px;
   border-top: 1px solid var(--line-light);
-  color: #768a9c;
+  color: #52677a;
   font-size: 10px;
   line-height: 1.6;
 }
@@ -3450,6 +3451,10 @@ img {
   font-size: 10px;
   letter-spacing: 0.08em;
 }
+
+.legal-contact { margin: 0 0 1.5rem; color: var(--slate); }
+.legal-contact a, .legal-section-target a { color: var(--blue-700); text-decoration: underline; text-underline-offset: .15em; }
+.legal-section-target { scroll-margin-top: 7rem; overflow-wrap: anywhere; min-width: 0; }
 
 .legal-grid {
   display: grid;
@@ -4242,6 +4247,33 @@ img {
   box-shadow: 0 10px 38px rgba(30, 62, 85, 0.12);
 }
 
+.cookie-banner-dismiss {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #31526b;
+  background: transparent;
+  cursor: pointer;
+  font: 24px/1 system-ui, sans-serif;
+}
+
+.cookie-banner > div:first-of-type {
+  padding-inline-end: 22px;
+}
+
+.cookie-banner :focus-visible,
+.cookie-dialog :focus-visible {
+  outline: 2px solid var(--blue-700);
+  outline-offset: 2px;
+}
+
 .cookie-banner .cookie-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4321,6 +4353,7 @@ img {
 }
 
 .cookie-dialog {
+  position: relative;
   width: min(620px, 100%);
   max-height: calc(100svh - 40px);
   padding: clamp(26px, 5vw, 48px);
@@ -4392,56 +4425,6 @@ img {
   pointer-events: none;
   background: transparent;
   backdrop-filter: none;
-}
-
-.cookie-preferences-trigger {
-  position: fixed;
-  z-index: 80;
-  right: 0;
-  top: 54%;
-  translate: 0 -50%;
-  width: 54px;
-  height: 68px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-
-.cookie-pebble {
-  position: absolute;
-  inset: 0 -1px 0 0;
-  pointer-events: none;
-  filter: drop-shadow(-1px 1px 2px rgba(41, 72, 96, 0.13));
-}
-
-.cookie-pebble::before, .cookie-pebble::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: #bfced7;
-  clip-path: path("M55 0C54 7 49 9 40 11C23 14 12 21 12 34C12 47 23 54 40 57C49 59 54 61 55 68Z");
-}
-
-.cookie-pebble::after {
-  background: linear-gradient(145deg, white 15%, #f3f7f9 69%, #e6edf2);
-  transform: translateX(1px) scaleY(.97);
-  transform-origin: right center;
-}
-
-.cookie-biscuit {
-  position: absolute;
-  z-index: 1;
-  left: 20px;
-  top: 50%;
-  transform: translateY(-50%) rotate(-9deg);
-  font: 20px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
-}
-
-.cookie-preferences-trigger:focus-visible {
-  outline: 3px solid var(--blue-700);
-  outline-offset: -3px;
-  border-radius: 50% 0 0 50%;
 }
 
 .global-footer-main {
@@ -5555,7 +5538,22 @@ img {
   min-height: 76px;
 }
 
+.form-heading .demo-privacy-intro {
+  max-width: 64ch;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.demo-privacy-intro a,
+.privacy-field a {
+  color: var(--blue-700);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
 .demo-form-progressive {
+  min-width: 0;
   min-height: 650px;
   display: flex;
   flex-direction: column;
@@ -5573,7 +5571,7 @@ img {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #7c91a2;
+  color: #52677a;
 }
 
 .form-progress > div > span {
@@ -5693,9 +5691,13 @@ img {
 
 @media (max-width: 1080px) {
   .roi-calculator,
-  .tour-panel,
-  .demo-layout {
+  .tour-panel {
     grid-template-columns: 1fr;
+  }
+
+  .demo-layout {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .tour-panel {
@@ -5855,8 +5857,8 @@ img {
 
   .demo-copy h1 {
     max-width: 100%;
-    font-size: clamp(44px, 13vw, 58px);
-    overflow-wrap: normal;
+    font-size: clamp(38px, 12vw, 58px);
+    overflow-wrap: anywhere;
   }
 
   .demo-form-progressive {

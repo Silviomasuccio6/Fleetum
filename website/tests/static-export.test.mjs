@@ -304,6 +304,11 @@ test("keeps demo submission connected to the public API with consent-aware analy
     text("lib/public-api.ts"),
   ]);
 
+  const notice = demoPage.indexOf('href="/privacy#richieste-demo"');
+  assert.ok(notice >= 0 && notice < demoPage.indexOf('id="name"'), "the privacy link must precede the first personal field");
+  assert.match(demoPage.slice(0, demoPage.indexOf('id="name"')), /Silvio Masuccio/);
+  assert.match(demoPage, /Dimensione flotta \(facoltativa\)/);
+  assert.doesNotMatch(demoPage, /accetto l’informativa|Ho letto e accetto/);
   assert.match(demoPage, /Nome e cognome/);
   assert.match(demoPage, /Email di lavoro/);
   assert.match(demoForm, /\/public\/demo-request/);

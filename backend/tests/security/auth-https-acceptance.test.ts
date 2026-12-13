@@ -121,6 +121,9 @@ async function cleanupFixtures() {
   await prisma.userRole.deleteMany({ where: { user: users } });
   await prisma.user.deleteMany({ where: users });
   await prisma.tenantSubscription.deleteMany({ where: users });
+  await prisma.tenantProfile.deleteMany({ where: users });
+  await prisma.tenantBranding.deleteMany({ where: users });
+  await prisma.tenantLegalSettings.deleteMany({ where: users });
   await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
   tenantIds = [];
 }
@@ -204,6 +207,59 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
     await cleanupFixtures();
     if (prisma) await prisma.$disconnect();
     if (certificateRoot) await fs.rm(certificateRoot, { recursive: true, force: true });
+  });
+
+  it("links only the displayed registration notice to the account and keeps tenant receipts separate", async () => {
+    const browser = new BrowserSession();
+    const email = `registrazione-${randomUUID()}@fleetum-qa.invalid`;
+    const payload = {
+      tenantName: "Nord Ovest Mobilità", firstName: "Qualità", lastName: "Operativa", email,
+      password: newPassword(), company: {
+        legalName: "Nord Ovest Mobilità", country: "GB", vatNumber: "GB123456789",
+        legalAddress: "10 Fleet Street", city: "London", province: "Greater London",
+        postalCode: "SW1A 1AA", email, phone: "+442079460000"
+      }
+    };
+    for (const invalid of [
+      { privacyNoticeVersion: "2099-01-01", privacyAccepted: true },
+      { privacyNoticeVersion: "2026-12-13", privacyAccepted: false }
+    ]) {
+      const result = await browser.request("/auth/signup", "POST", { ...payload, ...invalid });
+      assert.equal(result.status, 422);
+      assert.equal(await prisma.user.count({ where: { email } }), 0);
+    }
+    const created = await browser.request("/auth/signup", "POST", {
+      ...payload, privacyAccepted: true, privacyNoticeVersion: "2026-12-13"
+    });
+    assert.equal(created.status, 201);
+    tenantIds.push(created.body.tenantId);
+    const where = { tenantId: created.body.tenantId, userId: created.body.user.id };
+    const receipts = await prisma.privacyAcceptance.findMany({ where, include: { notice: true } });
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0].version, "signup-2026-12-13");
+    assert.equal(receipts[0].notice.isActive, false);
+    assert.equal(receipts[0].source, "signup");
+    assert.equal(receipts[0].ipAddress, null);
+    assert.equal(receipts[0].userAgent, null);
+
+    const tenantNotice = await browser.request("/auth/privacy/current");
+    assert.equal(tenantNotice.status, 200);
+    assert.equal(tenantNotice.body.accepted, false);
+    assert.notEqual(tenantNotice.body.notice.version, receipts[0].version);
+    const accepted = await browser.request("/auth/privacy/accept", "POST", { source: "banner" });
+    assert.equal(accepted.status, 200);
+    assert.equal(accepted.body.version, tenantNotice.body.notice.version);
+    assert.equal((await browser.request("/auth/privacy/current")).body.accepted, true);
+    assert.equal(await prisma.privacyAcceptance.count({ where }), 2);
+
+    const legacy = new BrowserSession();
+    const old = await legacy.request("/auth/signup", "POST", {
+      ...payload, email: `legacy-${randomUUID()}@fleetum-qa.invalid`, privacyAccepted: true
+    });
+    assert.equal(old.status, 201);
+    tenantIds.push(old.body.tenantId);
+    assert.equal(await prisma.privacyAcceptance.count({ where: { userId: old.body.user.id } }), 0);
+    assert.equal((await legacy.request("/auth/privacy/current")).body.accepted, false);
   });
 
   it("issues HttpOnly access/refresh and readable CSRF cookies and denies cookie writes without CSRF", async () => {

@@ -1,9 +1,7 @@
 import {
-  COOKIE_CONSENT_EVENT,
   getConsentedPublicAnalyticsContext,
   getPublicApiBaseUrl,
   hasAnalyticsConsent,
-  isDoNotTrackEnabled,
 } from "./public-api";
 
 export type FleetumEventName =
@@ -28,11 +26,6 @@ type PublicAnalyticsEventType =
   | "DEMO_FORM_VIEW"
   | "PRICING_VIEW";
 
-let pendingPageView: {
-  name: "page_view" | "pricing_view";
-  metadata?: EventMetadata;
-} | undefined;
-let consentListenerBound = false;
 let lastPageFingerprint = "";
 let lastPageViewAt = 0;
 
@@ -72,11 +65,11 @@ function sendPublicEvent(
   const body = JSON.stringify(payload);
 
   if (typeof navigator.sendBeacon === "function") {
-    const sent = navigator.sendBeacon(
-      url,
-      new Blob([body], { type: "application/json" }),
-    );
-    if (sent) return;
+    try {
+      if (navigator.sendBeacon(url, new Blob([body], { type: "application/json" }))) return;
+    } catch {
+      // Some browser policies reject beacons; the form must stay usable.
+    }
   }
 
   fetch(url, {
@@ -89,34 +82,17 @@ function sendPublicEvent(
   });
 }
 
-function bindConsentListener() {
-  if (consentListenerBound) return;
-  consentListenerBound = true;
-
-  window.addEventListener(COOKIE_CONSENT_EVENT, () => {
-    if (!pendingPageView || !hasAnalyticsConsent()) return;
-    const queued = pendingPageView;
-    pendingPageView = undefined;
-    trackPublicEvent(queued.name, queued.metadata);
-  });
+export function clearLastPublicPage() {
+  lastPageFingerprint = "";
+  lastPageViewAt = 0;
 }
 
 export function trackPublicEvent(
   eventName: FleetumEventName,
   metadata?: EventMetadata,
 ) {
-  if (
-    typeof window === "undefined" ||
-    isDoNotTrackEnabled()
-  ) {
-    return;
-  }
-
-  if (!hasAnalyticsConsent()) {
-    if (eventName === "page_view" || eventName === "pricing_view") {
-      pendingPageView = { name: eventName, metadata };
-      bindConsentListener();
-    }
+  if (typeof window === "undefined" || !hasAnalyticsConsent()) {
+    clearLastPublicPage();
     return;
   }
 

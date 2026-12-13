@@ -5,7 +5,7 @@ import { requirePermissions } from "../middlewares/permissions.js";
 import rateLimit from "express-rate-limit";
 import crypto from "node:crypto";
 import { Router, type Request, type Response } from "express";
-import { Prisma } from "@prisma/client";
+import { Prisma, type DemoLead } from "@prisma/client";
 import { AcceptInviteUseCase } from "../../../application/usecases/auth/accept-invite-usecase.js";
 import { LoginUseCase } from "../../../application/usecases/auth/login-usecase.js";
 import { ManageProfileUseCase } from "../../../application/usecases/auth/manage-profile-usecase.js";
@@ -214,6 +214,9 @@ apiRouter.post("/public/analytics/event", publicAnalyticsRateLimit, asyncHandler
   }
 
   const userAgent = req.headers["user-agent"] ?? "";
+  const metadata = { ...input.metadata };
+  delete metadata.consentVersion;
+  if (input.consentVersion) metadata.consentVersion = input.consentVersion;
   await prisma.websiteEvent.create({
     data: {
       eventType: input.eventType as Prisma.WebsiteEventUncheckedCreateInput["eventType"],
@@ -231,7 +234,7 @@ apiRouter.post("/public/analytics/event", publicAnalyticsRateLimit, asyncHandler
       userAgentHash: privacyHash(String(userAgent)),
       deviceType: detectDevice(String(userAgent)),
       browser: detectBrowser(String(userAgent)),
-      metadata: input.metadata ? (input.metadata as Prisma.InputJsonObject) : undefined
+      metadata: Object.keys(metadata).length ? (metadata as Prisma.InputJsonObject) : undefined
     }
   });
   res.status(202).json({ ok: true, stored: true });
@@ -258,11 +261,22 @@ const publicDemoIdempotencyKey = (req: Request) => {
   return key;
 };
 
+type DemoContactDetails = Pick<DemoLead, "companyName" | "fullName" | "email" | "source">
+  & Partial<Pick<DemoLead, "phone" | "fleetSize" | "message">>;
+
+function demoContactHash(contact: DemoContactDetails) {
+  // Attribution and consent may change between a submission and its retry.
+  return crypto.createHash("sha256").update(JSON.stringify([
+    contact.companyName, contact.fullName, contact.email, contact.source,
+    contact.phone ?? null, contact.fleetSize ?? null, contact.message ?? null
+  ])).digest("hex");
+}
+
 export const handlePublicDemoRequest = async (req: Request, res: Response) => {
   const input = publicDemoRequestSchema.parse(req.body);
   const idempotencyKey = publicDemoIdempotencyKey(req);
   const lockKey = `fleetum:public-demo:${idempotencyKey}`;
-  const requestHash = crypto.createHash("sha256").update(JSON.stringify(input)).digest("hex");
+  const requestHash = demoContactHash(input);
   const recipient = demoLeadRecipient();
   const enqueued = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw<Array<{ locked: string }>>`
@@ -270,7 +284,9 @@ export const handlePublicDemoRequest = async (req: Request, res: Response) => {
     `;
     const priorLead = await tx.demoLead.findUnique({ where: { idempotencyKey } });
     if (priorLead) {
-      if (priorLead.requestHash !== requestHash) {
+      // Existing leads from earlier releases have a hash of the whole request.
+      if (priorLead.requestHash !== requestHash &&
+          (!priorLead.requestHash || demoContactHash(priorLead) !== requestHash)) {
         throw new AppError(
           "La chiave di idempotenza e' gia' associata a una richiesta demo diversa.",
           409,
@@ -306,14 +322,16 @@ export const handlePublicDemoRequest = async (req: Request, res: Response) => {
         fleetSize: input.fleetSize,
         message: input.message,
         source: input.source,
-        referrer: input.referrer,
-        utmSource: input.utmSource,
-        utmMedium: input.utmMedium,
-        utmCampaign: input.utmCampaign,
-        utmContent: input.utmContent,
-        utmTerm: input.utmTerm,
-        visitorId: input.visitorId ? privacyHash(input.visitorId) : undefined,
-        sessionId: input.sessionId ? privacyHash(input.sessionId) : undefined,
+        ...(input.consentAnalytics ? {
+          referrer: input.referrer,
+          utmSource: input.utmSource,
+          utmMedium: input.utmMedium,
+          utmCampaign: input.utmCampaign,
+          utmContent: input.utmContent,
+          utmTerm: input.utmTerm,
+          visitorId: input.visitorId ? privacyHash(input.visitorId) : undefined,
+          sessionId: input.sessionId ? privacyHash(input.sessionId) : undefined
+        } : {}),
         idempotencyKey,
         requestHash
       }
@@ -378,6 +396,11 @@ export const handlePublicDemoRequest = async (req: Request, res: Response) => {
 
   const analyticsEvent = buildConsentedDemoAnalyticsEvent({
     input,
+    previousVisit: replayed ? {
+      // Only current-format leads store identifiers exclusively after opt-in.
+      visitorId: lead.requestHash === requestHash ? lead.visitorId : null,
+      sessionId: lead.sessionId
+    } : undefined,
     leadId: lead.id,
     ip: req.ip,
     userAgent: String(req.headers["user-agent"] ?? "")

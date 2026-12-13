@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Mail, ShieldCheck } from "lucide-react";
 import { getApiBaseUrl } from "../../../infrastructure/api/api-base-url";
+import { createDemoRequestKey } from "../../../../../website/lib/demo-request-key";
 import { getConsentedPublicAnalyticsContext, trackPublicEvent } from "../../../application/usecases/public-analytics-usecases";
 import { PublicFooter } from "../../components/public-site/public-footer";
 import { PublicHeader } from "../../components/public-site/public-header";
@@ -169,19 +170,19 @@ export const DemoRequestPage = () => {
     const form = new FormData(formElement);
     const fleetSize = form.get("fleetSize");
     const analyticsContext = getConsentedPublicAnalyticsContext();
+    const contact = Object.fromEntries(
+      Array.from(form.entries()).filter(([, value]) => typeof value !== "string" || value.trim() !== "")
+    );
     const payload = {
-      ...Object.fromEntries(
-        Array.from(form.entries()).filter(([, value]) => typeof value !== "string" || value.trim() !== "")
-      ),
+      ...contact,
       consentAnalytics: Boolean(analyticsContext),
       ...(analyticsContext ?? {})
     };
-    const requestFingerprint = JSON.stringify(payload);
-    if (requestRef.current?.fingerprint !== requestFingerprint) {
-      requestRef.current = { fingerprint: requestFingerprint, key: globalThis.crypto.randomUUID() };
-    }
-
     try {
+      const requestFingerprint = JSON.stringify(contact);
+      if (requestRef.current?.fingerprint !== requestFingerprint) {
+        requestRef.current = { fingerprint: requestFingerprint, key: createDemoRequestKey() };
+      }
       const response = await fetch(`${apiBaseUrl}/public/demo-request`, {
         method: "POST",
         headers: {

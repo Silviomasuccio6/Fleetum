@@ -78,7 +78,7 @@ test.describe("Fleetum critical flow: vehicle, booking, contract", () => {
       (error) => { if (error.name === "TimeoutError") return false; throw error; }
     );
     if (consentVisible) {
-      await consentDialog.getByRole("button", { name: "Solo necessari", exact: true }).click();
+      await consentDialog.getByRole("button", { name: /^(Rifiuta non necessari|Chiudi)$/ }).click();
     }
 
     // A fresh browser must follow the application's first-access notice before

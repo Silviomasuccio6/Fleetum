@@ -19,9 +19,12 @@ import {
   validateCompanyRegistrationDraft
 } from "../../../shared/validation/company-registration";
 import { AccessShell, AccessNotice } from "../../components/layout/access-shell";
+import { getPublicHomeHref } from "../../routes/public-home";
 import { getAccessDestination, getActivationPath, getCompanyOnboardingPath } from "./access-flow";
 
 const trackSignupEvent = (...args: Parameters<typeof trackPublicEvent>) => { try { trackPublicEvent(...args); } catch { /* Analytics must not interrupt account creation. */ } };
+
+const SIGNUP_PRIVACY_VERSION = "2026-12-13";
 
 const SIGNUP_STEPS = [
   {
@@ -125,6 +128,7 @@ export const SignupPage = () => {
     }
   }, [currentStep]);
 
+  const privacyHref = `${getPublicHomeHref()}privacy#creazione-account`;
   const apiBaseUrl = getApiBaseUrl();
   const googleAuthUrl = (import.meta.env.VITE_GOOGLE_AUTH_URL as string | undefined) ?? `${apiBaseUrl}/auth/google`;
 
@@ -298,6 +302,7 @@ export const SignupPage = () => {
         phone: optionalText(form.adminPhone),
         adminRole: optionalText(form.adminRole),
         privacyAccepted,
+        privacyNoticeVersion: SIGNUP_PRIVACY_VERSION,
         company: {
           legalName: tenantName,
           tradeName: tenantName,
@@ -370,6 +375,13 @@ export const SignupPage = () => {
   return <AccessShell title="Crea il tuo account Fleetum" description="Tre passaggi per configurare l’azienda e il tuo accesso. Il piano si sceglie dopo la registrazione." wide>
     {tenantId ? <div className="premium-signup-success"><AccessNotice tone="success" focus>Account creato. I dati aziendali sono stati salvati.</AccessNotice>{error ? <AccessNotice>{error}</AccessNotice> : null}<p className="access-hint">Per iniziare scegli un piano e completa l’attivazione. La prova dura 14 giorni e richiede una carta; il primo addebito parte al termine della prova.</p><div className="premium-signup-success__actions"><button className="premium-login-submit" type="button" onClick={goToBillingAfterSignup} disabled={loading}>Continua alla scelta del piano</button>{form.chamberOfCommerceFile ? <button className="premium-login-social-btn" type="button" onClick={() => void retryDocument()} disabled={loading}>Riprova allegato</button> : null}<button className="premium-login-social-btn" type="button" onClick={startAnotherSignup} disabled={loading}>Crea un’altra azienda</button></div></div> : (
             <form onSubmit={onSubmit} className="premium-login-form" onChangeCapture={event => { const input = event.target as HTMLInputElement; const key = input.name === 'municipalityCode' ? 'city' : input.name || input.id.replace('signup-', ''); setFieldErrors(current => { const next = { ...current }; delete next[key]; return next; }); setError(null); }} noValidate aria-busy={loading}><fieldset className="access-fields" disabled={loading}>
+              <div className="signup-privacy-intro">
+                <p>Silvio Masuccio usa i dati dell’azienda e del referente per creare e proteggere l’account e inviarti comunicazioni di servizio. La registrazione non ti iscrive a promozioni.</p>
+                <p>Nel modulo i dati restano nella pagina fino a «Crea account». L’eventuale visura viene caricata dopo la creazione. Se continui con Google, Fleetum riceve il nome, l’email e l’identificativo del profilo al ritorno da Google.</p>
+                <p>Per la privacy scrivi a <a href="mailto:info@fleetum.it">info@fleetum.it</a>.{" "}
+                  <a href={privacyHref} target="_blank" rel="noopener noreferrer">Leggi l’informativa sull’account<span className="sr-only"> (si apre in una nuova scheda)</span></a>.
+                </p>
+              </div>
               <div className="premium-login-social-grid premium-login-social-grid--single">
                 <button
                   type="button"
@@ -897,11 +909,7 @@ export const SignupPage = () => {
                       required aria-invalid={Boolean(fieldErrors.privacy)} aria-describedby={fieldErrors.privacy ? "signup-privacy-error" : undefined}
                     />
                     <span className="leading-5">
-                      Ho letto l'{" "}
-                      <Link className="premium-login-link" to="/privacy" target="_blank" rel="noreferrer">
-                        informativa privacy
-                      </Link>{" "}
-                      e confermo la presa visione.
+                      Ho letto l’<a className="premium-login-link" href={privacyHref} target="_blank" rel="noopener noreferrer">informativa privacy per la creazione dell’account<span className="sr-only"> (si apre in una nuova scheda)</span></a>.
                     </span>
                   </label>{fieldErrors.privacy ? <p className="access-field-error" id="signup-privacy-error">{fieldErrors.privacy}</p> : null}
                 </div>

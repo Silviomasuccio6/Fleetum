@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { COOKIE_CONSENT_EVENT, hasAnalyticsConsent } from "../lib/public-api";
 import {
+  clearLastPublicPage,
   type FleetumEventName,
   trackPublicEvent,
 } from "../lib/public-analytics";
@@ -15,6 +17,11 @@ export function PublicAnalytics() {
 
   useEffect(() => {
     function trackPage() {
+      if (!hasAnalyticsConsent()) {
+        clearLastPublicPage();
+        lastPath.current = "";
+        return;
+      }
       if (lastPath.current === window.location.pathname) return;
       lastPath.current = window.location.pathname;
       trackPublicEvent(eventNameForPath(window.location.pathname));
@@ -41,9 +48,11 @@ export function PublicAnalytics() {
     }
 
     trackPage();
+    window.addEventListener(COOKIE_CONSENT_EVENT, trackPage);
     window.addEventListener("popstate", trackPage);
     document.addEventListener("click", trackClick);
     return () => {
+      window.removeEventListener(COOKIE_CONSENT_EVENT, trackPage);
       window.removeEventListener("popstate", trackPage);
       document.removeEventListener("click", trackClick);
     };

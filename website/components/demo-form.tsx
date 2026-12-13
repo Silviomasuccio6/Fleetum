@@ -13,13 +13,13 @@ import {
   getPublicApiBaseUrl,
 } from "../lib/public-api";
 import { trackPublicEvent } from "../lib/public-analytics";
+import { createDemoRequestKey } from "../lib/demo-request-key";
 import { plans } from "../lib/site-data";
 
 type FormErrors = Partial<
   Record<
     | "name"
     | "email"
-    | "vehicles"
     | "company"
     | "preferredDate"
     | "preferredTime"
@@ -124,9 +124,6 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
     if (!email.match(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)) {
       nextErrors.email = "Inserisci un indirizzo email valido.";
     }
-    if (!fieldValue(form, "vehicles")) {
-      nextErrors.vehicles = "Seleziona una fascia di veicoli.";
-    }
 
     return nextErrors;
   }
@@ -145,7 +142,7 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
       nextErrors.preferredTime = "Scegli una fascia oraria.";
     }
     if (form.get("privacy") !== "accepted") {
-      nextErrors.privacy = "Devi accettare l’informativa privacy.";
+      nextErrors.privacy = "Conferma di aver letto l’informativa privacy.";
     }
     return nextErrors;
   }
@@ -166,7 +163,6 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
       trackPublicEvent("form_step_complete", {
         form: "demo_progressive",
         step: 1,
-        vehicles: fieldValue(form, "vehicles"),
       });
       window.setTimeout(() => {
         stepTwoRef.current?.focus({ preventScroll: true });
@@ -204,28 +200,30 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
       .filter(Boolean)
       .join(" ")
       .slice(0, 1200);
-    const analyticsContext = getConsentedPublicAnalyticsContext();
-    const request = {
+    const contact = {
       companyName: submittedSummary.company,
       fullName: fieldValue(form, "name"),
       email: fieldValue(form, "email"),
       phone: fieldValue(form, "phone") || undefined,
-      fleetSize: submittedSummary.vehicles,
+      fleetSize: submittedSummary.vehicles || undefined,
       message,
       source: window.location.hostname || "fleetum.it",
       websiteUrl: fieldValue(form, "websiteUrl"),
+    };
+    const analyticsContext = getConsentedPublicAnalyticsContext();
+    const request = {
+      ...contact,
       consentAnalytics: Boolean(analyticsContext),
       ...(analyticsContext ?? {}),
     };
-    const requestFingerprint = JSON.stringify(request);
-    if (requestRef.current?.fingerprint !== requestFingerprint) {
-      requestRef.current = { fingerprint: requestFingerprint, key: globalThis.crypto.randomUUID() };
-    }
-
     submissionInFlight.current = true;
     setIsSubmitting(true);
 
     try {
+      const requestFingerprint = JSON.stringify(contact);
+      if (requestRef.current?.fingerprint !== requestFingerprint) {
+        requestRef.current = { fingerprint: requestFingerprint, key: createDemoRequestKey() };
+      }
       const response = await fetch(
         `${getPublicApiBaseUrl()}/public/demo-request`,
         {
@@ -280,18 +278,18 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
       >
         <h2>{isPlanContact ? "Richiesta ricevuta" : "La demo è stata richiesta."}</h2>
         {isPlanContact ? (
-          <p>Il team Fleetum ti ricontatterà all’indirizzo email che hai indicato.</p>
+          <p>Silvio Masuccio ti risponderà all’indirizzo email che hai indicato.</p>
         ) : (
           <p>
             Hai scelto il {submittedRequest?.preferredDate} alle{" "}
-            {submittedRequest?.preferredTime}. Il team Fleetum ti contatterà
+            {submittedRequest?.preferredTime}. Silvio Masuccio ti contatterà
             per confermare l’appuntamento.
           </p>
         )}
         <div className="success-summary">
           <div>
             <span>Flotta</span>
-            <strong>{submittedRequest?.vehicles} veicoli</strong>
+            <strong>{submittedRequest?.vehicles ? `${submittedRequest.vehicles} veicoli` : "Non indicata"}</strong>
           </div>
           <div>
             <span>Piano</span>
@@ -344,16 +342,23 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
           {isPlanContact && activePlan
             ? `Informazioni sul piano ${activePlan}`
             : step === 1
-              ? "Tre informazioni per iniziare."
+              ? "Come possiamo ricontattarti?"
               : "Scegli quando approfondire."}
         </h2>
-        <p>
-          {step === 1
-            ? "Nessun telefono richiesto. Useremo questi dati per rispondere alla tua richiesta."
-            : isPlanContact
-              ? "Completa i dati dell’azienda. Giorno e orario sono facoltativi."
-              : "Completa l’azienda e indica una preferenza di giorno e orario."}
-        </p>
+        {step === 1 ? (
+          <p className="demo-privacy-intro">
+            Silvio Masuccio usa i tuoi dati per rispondere alle domande sul piano o organizzare la demo.
+            La richiesta non ti iscrive a comunicazioni promozionali. Per la privacy puoi scrivere a{" "}
+            <a href="mailto:info@fleetum.it">info@fleetum.it</a>.{" "}
+            <a href="/privacy#richieste-demo" target="_blank" rel="noopener noreferrer">
+              Leggi l’informativa sulle richieste di informazioni e demo<span className="sr-only"> (si apre in una nuova scheda)</span>
+            </a>.
+          </p>
+        ) : (
+          <p>{isPlanContact
+            ? "Indica per quale azienda chiedi informazioni. Giorno e orario sono facoltativi."
+            : "Indica l’azienda e quando preferisci fare la demo."}</p>
+        )}
       </div>
 
       <div className="form-step" hidden={step !== 1}>
@@ -393,27 +398,20 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
           </div>
 
           <div className="field field-full">
-            <label htmlFor="vehicles">Dimensione flotta *</label>
+            <label htmlFor="vehicles">Dimensione flotta (facoltativa)</label>
             <select
               id="vehicles"
               name="vehicles"
               defaultValue=""
-              aria-describedby={errors.vehicles ? "vehicles-error" : undefined}
-              aria-invalid={Boolean(errors.vehicles)}
             >
-              <option value="" disabled>
-                Seleziona una fascia
+              <option value="">
+                Non indicata
               </option>
               <option value="1-10">1–10 veicoli</option>
               <option value="11-30">11–30 veicoli</option>
               <option value="31-80">31–80 veicoli</option>
               <option value="80+">Più di 80 veicoli</option>
             </select>
-            {errors.vehicles && (
-              <span className="field-error" id="vehicles-error">
-                {errors.vehicles}
-              </span>
-            )}
           </div>
         </div>
       </div>
@@ -544,7 +542,7 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
               aria-invalid={Boolean(errors.privacy)}
             />
             <span>
-              Ho letto e accetto l’<a href="/privacy">informativa privacy</a>. *
+              Ho letto l’<a href="/privacy#richieste-demo" target="_blank" rel="noopener noreferrer">informativa privacy<span className="sr-only"> (si apre in una nuova scheda)</span></a>. *
             </span>
           </label>
           {errors.privacy && (
@@ -604,10 +602,6 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
           {isSubmitting ? "Invio in corso…" : step === 1 ? continueLabel : submitLabel}
         </button>
       </div>
-      <p className="local-form-note">
-        I dati vengono utilizzati esclusivamente per gestire la richiesta,
-        secondo l’informativa privacy Fleetum.
-      </p>
     </form>
   );
 }

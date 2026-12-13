@@ -1,3 +1,5 @@
+export const SIGNUP_PRIVACY_VERSION = "2026-12-13";
+
 export type SignupInput = {
   tenantName: string;
   firstName: string;
@@ -6,6 +8,7 @@ export type SignupInput = {
   phone?: string;
   adminRole?: string;
   privacyAccepted?: boolean;
+  privacyNoticeVersion?: typeof SIGNUP_PRIVACY_VERSION;
   company?: {
     legalName: string;
     tradeName?: string;
