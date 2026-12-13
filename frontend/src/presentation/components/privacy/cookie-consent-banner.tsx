@@ -1,3 +1,4 @@
+import { animateCookieMagnet } from "../../../../../website/components/cookie-magnet";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   doNotTrackEnabled, observeCookieConsent, readCookieConsent, saveCookieConsent
@@ -76,26 +77,10 @@ export const CookieConsentBanner = () => {
     if (!departing || !panel.current || !trigger.current) return;
     const source = panel.current;
     source.inert = true;
-    const target = trigger.current.getBoundingClientRect();
-    const box = source.getBoundingClientRect();
-    const dx = target.left + target.width / 2 - box.left - box.width / 2;
-    const dy = target.top + target.height / 2 - box.top - box.height / 2;
-    const animation = source.animate([
-      { opacity: 1, transform: "none" },
-      { offset: .35, opacity: .8, transform: `translate(${dx * .12}px,${dy * .15}px) scale(.5)`, borderRadius: "45px" },
-      { opacity: 0, transform: `translate(${dx}px,${dy}px) scale(${25 / box.width},${25 / box.height})`, borderRadius: "50%" }
-    ], { duration: 330, easing: "cubic-bezier(.36,.04,.22,1)", fill: "both" });
-    const finish = () => setDeparting(false);
-    animation.onfinish = finish;
-    window.addEventListener("resize", finish);
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    reduced.addEventListener("change", finish);
+    const stopAnimation = animateCookieMagnet(source, trigger.current, () => setDeparting(false));
     return () => {
-      reduced.removeEventListener("change", finish);
-      window.removeEventListener("resize", finish);
+      stopAnimation();
       source.inert = false;
-      animation.onfinish = null;
-      animation.cancel();
     };
   }, [departing]);
 
@@ -136,9 +121,9 @@ export const CookieConsentBanner = () => {
   return (
     <div data-no-translate lang={language}>
       {saved && !expanded && (
-        <button ref={trigger} type="button" className="fleetum-cookie-tab" aria-label={t.reopen}
+        <button ref={trigger} type="button" className="fleetum-cookie-tab cookie-preferences-trigger" aria-label={t.reopen}
           title={t.reopen} aria-haspopup="dialog" onClick={open}>
-          <span aria-hidden="true">🍪</span>
+          <span className="cookie-pebble" aria-hidden="true"><span className="cookie-biscuit">🍪</span></span>
         </button>
       )}
       {(!saved || expanded || departing) && (
