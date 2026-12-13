@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 
 // Run after verify:website with: node --test website/tests/cookie-preferences.browser.mjs
 const origin = "https://fleetum.test";
-const output = new URL("../out/", import.meta.url);
+const output = process.env.FLEETUM_TEST_WEBSITE_EXPORT
+  ? new URL(process.env.FLEETUM_TEST_WEBSITE_EXPORT, "file:///")
+  : new URL("../out/", import.meta.url);
 const storageKey = "fleetum-cookie-preferences-v1";
 const mediaTypes = {
   js: "text/javascript", css: "text/css", html: "text/html",
@@ -31,7 +33,7 @@ test("the public cookie handle works after decline, reload and later consent cha
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   t.after(() => browser.close());
 
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 390, 320]) {
     await t.test(`viewport ${width}`, async (t) => {
       const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block" });
       t.after(() => context.close());
@@ -44,6 +46,14 @@ test("the public cookie handle works after decline, reload and later consent cha
 
       await banner.waitFor();
       assert.equal(await preference(), null);
+      const accept = banner.getByRole("button", { name: "Accetta statistiche" });
+      const decline = banner.getByRole("button", { name: "Rifiuta non necessari" });
+      const appearance = (button) => button.evaluate((element) => {
+        const { backgroundColor, color, fontWeight, fontSize, border, height } = getComputedStyle(element);
+        return { backgroundColor, color, fontWeight, fontSize, border, height };
+      });
+      assert.deepEqual(await appearance(accept), await appearance(decline));
+      assert.ok(await banner.evaluate((element) => element.scrollWidth <= element.clientWidth));
       await banner.getByRole("button", { name: "Rifiuta non necessari" }).click();
       await handle.waitFor();
       assert.equal((await preference()).analytics, false);
@@ -51,7 +61,7 @@ test("the public cookie handle works after decline, reload and later consent cha
       // A real click at the center catches overlap with the home page scene index.
       await handle.click();
       const dialog = page.getByRole("dialog");
-      const analytics = dialog.getByRole("checkbox", { name: /Analytics/ });
+      const analytics = dialog.getByRole("checkbox", { name: /Statistiche/ });
       assert.equal(await analytics.isChecked(), false);
       await analytics.check();
       await dialog.getByRole("button", { name: "Salva preferenze" }).click();
@@ -67,3 +77,165 @@ test("the public cookie handle works after decline, reload and later consent cha
     });
   }
 });
+
+const visitorKey = "fleetum-public-visitor-v1";
+const sessionKey = "fleetum-public-session-v1";
+const campaignKey = "fleetum-public-attribution-v1";
+const snapshot = (page) => page.evaluate(([visitor, session, campaign]) => ({
+  visitor: localStorage.getItem(visitor),
+  session: sessionStorage.getItem(session),
+  campaign: sessionStorage.getItem(campaign),
+  locale: localStorage.getItem("test-essential-locale"),
+}), [visitorKey, sessionKey, campaignKey]);
+const handle = (page) => page.getByRole("button", { name: "Preferenze cookie", exact: true });
+const banner = (page) => page.getByRole("region", { name: "Preferenze cookie" });
+const statistics = (page) => page.getByRole("checkbox", { name: /Statistiche/ });
+
+async function consentFixture(t) {
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+  t.after(() => browser.close());
+  const context = await browser.newContext({ reducedMotion: "reduce", serviceWorkers: "block" });
+  const events = [];
+  await context.route("**/*", serveExport);
+  await context.route("**/public/analytics/event", async (route) => {
+    if (route.request().method() === "POST") events.push(route.request().postDataJSON());
+    await route.fulfill({ status: 202, headers: {
+      "access-control-allow-origin": origin, "access-control-allow-credentials": "true",
+      "access-control-allow-methods": "POST, OPTIONS", "access-control-allow-headers": "content-type",
+    }, body: "{}" });
+  });
+  return { context, events };
+}
+
+test("closing uses only necessary storage; consent and withdrawal cover all open tabs", async (t) => {
+  const { context, events } = await consentFixture(t);
+  const a = await context.newPage();
+  const b = await context.newPage();
+  await b.addInitScript(() => Object.defineProperty(navigator, "sendBeacon", {
+    value() { throw new Error("beacon blocked by test browser"); }
+  }));
+  await a.goto(origin + "/demo/?utm_campaign=fixture");
+  await b.goto(origin + "/prezzi/?utm_campaign=fixture");
+  await banner(b).waitFor();
+  await banner(a).getByRole("button", { name: "Chiudi e usa solo i necessari" }).focus();
+  await a.keyboard.press("Enter");
+  await handle(b).waitFor();
+  await a.evaluate(() => localStorage.setItem("test-essential-locale", "it"));
+  const off = { visitor: null, session: null, campaign: null, locale: "it" };
+  assert.deepEqual(await snapshot(a), off);
+  assert.deepEqual(await snapshot(b), off);
+  assert.equal(events.length, 0);
+
+  await handle(a).click();
+  await statistics(a).check();
+  await a.getByRole("button", { name: "Salva preferenze" }).click();
+  await b.waitForFunction((key) => !!sessionStorage.getItem(key), sessionKey);
+  const initial = await snapshot(b);
+  assert.ok(initial.visitor && initial.session && initial.campaign);
+  await expect.poll(() => events.some(event => event.path.startsWith("/prezzi"))).toBe(true);
+  assert.ok(events.every(event => event.consentVersion === "2026-12-13"));
+  await handle(b).click();
+  assert.equal(await statistics(b).isChecked(), true);
+  await statistics(b).uncheck();
+  await b.getByRole("button", { name: "Chiudi le preferenze senza salvare" }).click();
+  await handle(b).click();
+  assert.equal(await statistics(b).isChecked(), true);
+  await b.keyboard.press("Escape");
+  assert.ok(await handle(b).evaluate((element) => document.activeElement === element));
+  assert.deepEqual(await snapshot(b), initial);
+
+  await handle(a).click();
+  await statistics(a).uncheck();
+  await a.getByRole("button", { name: "Salva preferenze" }).click();
+  await b.waitForFunction((key) => !sessionStorage.getItem(key), sessionKey);
+  const afterWithdrawal = events.length;
+  assert.deepEqual(await snapshot(a), off);
+  assert.deepEqual(await snapshot(b), off);
+  await a.goto(origin + "/demo/");
+  await b.goto(origin + "/prezzi/");
+  await handle(a).waitFor();
+  await handle(b).waitFor();
+  assert.equal(events.length, afterWithdrawal);
+
+  await handle(a).click();
+  await statistics(a).check();
+  await a.getByRole("button", { name: "Salva preferenze" }).click();
+  await b.waitForFunction((key) => !!sessionStorage.getItem(key), sessionKey);
+  // Model a resumed tab holding an old session even though consent has since been re-granted.
+  await b.evaluate(([session, campaign, old]) => {
+    sessionStorage.setItem(session, old.session);
+    sessionStorage.setItem(campaign, old.campaign);
+  }, [sessionKey, campaignKey, initial]);
+  await b.bringToFront();
+  await b.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await b.waitForFunction((key) => sessionStorage.getItem(key) === null, sessionKey);
+  await b.reload();
+  await b.waitForFunction(([key, old]) => !!sessionStorage.getItem(key) && sessionStorage.getItem(key) !== old, [sessionKey, initial.session]);
+  const renewed = await snapshot(b);
+  assert.ok(renewed.visitor && renewed.session);
+  assert.notEqual(renewed.visitor, initial.visitor);
+  assert.notEqual(JSON.parse(renewed.session).sessionId, JSON.parse(initial.session).sessionId);
+  assert.equal(renewed.campaign, null);
+  assert.equal(renewed.locale, "it");
+});
+
+test("legacy refusals persist; corrupt or old grants, blocked storage and DNT fail closed", async (t) => {
+  for (const scenario of ["old-refusal", "old-grant", "malformed", "bad-type", "blocked", "dnt"]) {
+    await t.test(scenario, async (t) => {
+      const { context, events } = await consentFixture(t);
+      await context.addInitScript(([mode, preference, visitor, session, campaign]) => {
+        localStorage.setItem("test-essential-locale", "it");
+        if (mode === "blocked") {
+          Object.defineProperty(window, "localStorage", { get() { throw new Error("storage blocked"); } });
+          return;
+        }
+        localStorage.setItem(visitor, "synthetic-legacy-visitor");
+        sessionStorage.setItem(session, "synthetic-legacy-session");
+        sessionStorage.setItem(campaign, '{"utmCampaign":"old"}');
+        if (mode === "dnt") Object.defineProperty(navigator, "doNotTrack", { value: "1" });
+        if (mode === "old-refusal") localStorage.setItem(preference, '{"analytics":false}');
+        if (mode === "old-grant") localStorage.setItem(preference, '{"analytics":true}');
+        if (mode === "malformed") localStorage.setItem(preference, "{");
+        if (mode === "bad-type") localStorage.setItem(preference, '{"analytics":"false"}');
+      }, [scenario, storageKey, visitorKey, sessionKey, campaignKey]);
+      const page = await context.newPage();
+      await page.goto(origin + "/demo/?utm_source=fixture");
+      if (scenario === "old-refusal") await handle(page).waitFor();
+      else await banner(page).waitFor();
+      if (scenario === "dnt") assert.equal(await banner(page).getByRole("button", { name: "Accetta statistiche" }).isDisabled(), true);
+      if (scenario === "blocked") {
+        await banner(page).getByRole("button", { name: "Accetta statistiche" }).click();
+        await handle(page).click();
+        assert.equal(await statistics(page).isChecked(), false);
+      } else {
+        assert.deepEqual(await snapshot(page), { visitor: null, session: null, campaign: null, locale: "it" });
+      }
+      assert.equal(events.length, 0);
+    });
+  }
+});
+
+// Run on a separate export built with NEXT_PUBLIC_FLEETUM_STATISTICS_ENABLED=false.
+if (process.env.FLEETUM_TEST_STATISTICS_PAUSED === "1") {
+  test("a paused build ignores existing grants and keeps the optional control disabled", async (t) => {
+    const { context, events } = await consentFixture(t);
+    await context.addInitScript(([key, visitor, session, campaign]) => {
+      localStorage.setItem(key, JSON.stringify({
+        version: "2026-12-13", necessary: true, analytics: true, marketing: false,
+        updatedAt: "2026-12-13T10:00:00.000Z",
+      }));
+      localStorage.setItem(visitor, "previous-fixture-visitor");
+      sessionStorage.setItem(session, "previous-fixture-session");
+      sessionStorage.setItem(campaign, '{"utmCampaign":"old"}');
+      localStorage.setItem("test-essential-locale", "it");
+    }, [storageKey, visitorKey, sessionKey, campaignKey]);
+    const page = await context.newPage();
+    await page.goto(origin + "/demo/?utm_source=fixture");
+    await handle(page).click();
+    assert.equal(await statistics(page).isDisabled(), true);
+    assert.equal(await statistics(page).isChecked(), false);
+    await page.getByText("Le statistiche sono sospese su questo sito.").waitFor();
+    assert.deepEqual(await snapshot(page), { visitor: null, session: null, campaign: null, locale: "it" });
+    assert.equal(events.length, 0);
+  });
+}

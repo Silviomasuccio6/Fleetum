@@ -11,6 +11,7 @@ export const authUseCases = {
     phone?: string;
     adminRole?: string;
     privacyAccepted?: boolean;
+    privacyNoticeVersion?: string;
     company?: Partial<TenantCompanyProfilePayload>;
   }) =>
     httpClient.post<{

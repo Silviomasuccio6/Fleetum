@@ -32,6 +32,7 @@ function harness(kind:'forgot'|'reset'|'invite'|'signup', options:{token?:string
   if(id.endsWith('api-base-url'))return{getApiBaseUrl:()=> 'https://qa.invalid/api'};
   if(id.endsWith('company-registration'))return{validateCompanyRegistrationDraft:()=>[],normalizeVatNumberForCountry:(v:any)=>v,normalizeItalianVatNumber:(v:any)=>v,normalizeTaxCode:(v:any)=>v,normalizeSdiCode:(v:any)=>v,normalizePostalCodeForCountry:(v:any)=>v};
   if(id.endsWith('countries'))return{COUNTRIES:[]};
+  if(id.endsWith('public-home'))return load(readFileSync(new URL('../../routes/public-home.ts',root),'utf8'));
   if(id.endsWith('access-flow'))return load(readFileSync(new URL('access-flow.ts',root),'utf8'));
   if(id.endsWith('safe-return-to'))return load(readFileSync(new URL('../../routes/safe-return-to.ts',root),'utf8'));
   return new Proxy({},{get:(_,key)=>String(key)});
@@ -49,6 +50,22 @@ test('reset rejects a mismatched confirmation without sending a request',async()
 test('reset success gives time to read the result and prevents replay',async()=>{const h=harness('reset');const a=h.functions.onSubmit(submit());h.pending[0].resolve({updated:true});await a;assert.equal(h.timers.length,0);const b=h.functions.onSubmit(submit());assert.equal(h.pending.length,1);await b});
 function readySignup(h:ReturnType<typeof harness>){h.functions.setCurrentStep(2);h.functions.setPrivacyAccepted(true);h.functions.setForm((f:any)=>({...f,tenantName:'Synthetic Mobility',firstName:'Synthetic',lastName:'Member',email:'member@fleetum-qa.invalid',password:QA_PASSWORD,chamberOfCommerceFile:{name:'synthetic.pdf'}}));h.render()}
 test('signup failure after optional document upload retains the created account',async()=>{const h=harness('signup');readySignup(h);const p=h.functions.onSubmit(submit());h.pending[0].resolve({tenantId:'synthetic-created',user:{id:'synthetic-user'}});await new Promise(r=>setImmediate(r));h.pending[1].reject(Error('Synthetic document failure'));await p;h.render();assert.equal(h.functions.tenantId,'synthetic-created');assert.equal(h.sessions.length,1);await h.functions.onSubmit(submit());assert.equal(h.pending.length,2)});
+test('signup sends the displayed account notice edition only on final acknowledgement', async () => {
+ const h = harness('signup');
+ readySignup(h);
+ h.functions.setPrivacyAccepted(false);
+ h.render();
+ await h.functions.onSubmit(submit());
+ assert.equal(h.pending.length, 0);
+ h.functions.setPrivacyAccepted(true);
+ h.render();
+ const submitting = h.functions.onSubmit(submit());
+ assert.equal(h.pending.length, 1);
+ assert.equal(h.pending[0].args[0].privacyAccepted, true);
+ assert.equal(h.pending[0].args[0].privacyNoticeVersion, '2026-12-13');
+ h.pending[0].reject(Error('Synthetic unavailable'));
+ await submitting;
+});
 test('signup creation is locked synchronously across duplicate submits',async()=>{const h=harness('signup');readySignup(h);const a=h.functions.onSubmit(submit()),b=h.functions.onSubmit(submit());assert.equal(h.pending.length,1);h.pending[0].reject(Error('Synthetic unavailable'));await a;await b});
 
 test('pressing Enter on an earlier signup step does not create an account',async()=>{const h=harness('signup');readySignup(h);h.functions.setCurrentStep(0);h.render();const p=h.functions.onSubmit(submit());assert.equal(h.pending.length,0);await p});

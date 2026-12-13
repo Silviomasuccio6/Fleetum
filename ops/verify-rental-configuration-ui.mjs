@@ -47,7 +47,7 @@ try {
         return route.continue();
       });
       await page.goto(new URL("/booking?bookingId=demo-booking-1", base).href);
-      const cookies = page.getByRole("button", { name: /^(Solo necessari|Necessary only|Only necessary)$/ });
+      const cookies = page.getByRole("dialog", { name: /Preferenze cookie Fleetum|Fleetum cookie preferences/ }).getByRole("button", { name: /^(Rifiuta non necessari|Reject non-essential|Chiudi|Close)$/ });
       await cookies.waitFor({ state: "visible" });
       await cookies.click();
       await cookies.waitFor({ state: "hidden" });

@@ -3,23 +3,23 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   COOKIE_CONSENT_EVENT,
+  PUBLIC_STATISTICS_ENABLED,
   COOKIE_CONSENT_STORAGE_KEY,
+  synchronizePublicAnalyticsStorage,
+  hasAnalyticsConsent,
+  isDoNotTrackEnabled,
+  readCookieChoice,
+  saveCookieChoice,
 } from "../lib/public-api";
 
 import { animateCookieMagnet } from "./cookie-magnet";
-
-type CookiePreferences = {
-  necessary: true;
-  analytics: boolean;
-  marketing: boolean;
-  updatedAt: string;
-};
 
 export function CookiePreferences() {
   const [isReady, setIsReady] = useState(false);
   const [hasSavedPreferences, setHasSavedPreferences] = useState(false);
   const [isCustomizing, setIsCustomizing] = useState(false);
   const [analytics, setAnalytics] = useState(false);
+  const [dnt, setDnt] = useState(false);
   const [draftAnalytics, setDraftAnalytics] = useState(false);
   const [departing, setDeparting] = useState<"banner" | "dialog" | null>(null);
   const bannerRef = useRef<HTMLElement>(null);
@@ -29,22 +29,32 @@ export function CookiePreferences() {
   const returnFocusRef = useRef<"banner" | "trigger">("banner");
 
   useEffect(() => {
-    queueMicrotask(() => {
-      try {
-        const stored = window.localStorage.getItem(
-          COOKIE_CONSENT_STORAGE_KEY,
-        );
-        if (stored) {
-          const parsed = JSON.parse(stored) as CookiePreferences;
-          setAnalytics(Boolean(parsed.analytics));
-          setHasSavedPreferences(true);
-        }
-      } catch {
-        // A blocked storage API leaves optional cookies disabled.
-      } finally {
-        setIsReady(true);
-      }
-    });
+    function synchronize(resetDraft = false) {
+      const choice = readCookieChoice();
+      const allowed = hasAnalyticsConsent();
+      synchronizePublicAnalyticsStorage();
+      setAnalytics(allowed);
+      setDnt(isDoNotTrackEnabled());
+      setHasSavedPreferences(choice !== null);
+      if (resetDraft) setDraftAnalytics(allowed);
+      setIsReady(true);
+      window.dispatchEvent(new Event(COOKIE_CONSENT_EVENT));
+    }
+    function onStorage(event: StorageEvent) {
+      if (event.key === null || event.key === COOKIE_CONSENT_STORAGE_KEY) synchronize(true);
+    }
+    function onResume() {
+      if (document.visibilityState === "visible") synchronize(true);
+    }
+    queueMicrotask(() => synchronize());
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", onResume);
+    document.addEventListener("visibilitychange", onResume);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", onResume);
+      document.removeEventListener("visibilitychange", onResume);
+    };
   }, []);
 
   useEffect(() => {
@@ -72,7 +82,7 @@ export function CookiePreferences() {
 
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
@@ -118,39 +128,21 @@ export function CookiePreferences() {
   }
 
   function save(nextAnalytics: boolean, clickDetail: number) {
-    const preferences: CookiePreferences = {
-      necessary: true,
-      analytics: nextAnalytics,
-      marketing: false,
-      updatedAt: new Date().toISOString(),
-    };
-
-    try {
-      window.localStorage.setItem(
-        COOKIE_CONSENT_STORAGE_KEY,
-        JSON.stringify(preferences),
-      );
-    } catch {
-      // Preferences still apply to this local in-memory session.
-    }
-
+    const effectiveChoice = saveCookieChoice(nextAnalytics);
     focusAfterSave.current = true;
     returnFocusRef.current = "trigger";
     if (clickDetail > 0 && typeof Element.prototype.animate === "function" &&
         !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setDeparting(isCustomizing ? "dialog" : "banner");
     }
-    setAnalytics(nextAnalytics);
+    setAnalytics(effectiveChoice);
     setHasSavedPreferences(true);
     setIsCustomizing(false);
-    window.dispatchEvent(
-      new CustomEvent(COOKIE_CONSENT_EVENT, {
-        detail: preferences,
-      }),
-    );
   }
 
   if (!isReady) return null;
+  const statisticsUnavailable = !PUBLIC_STATISTICS_ENABLED || dnt;
+  const disabledReason = dnt ? "Il tuo browser richiede di non essere tracciato." : "Le statistiche sono sospese su questo sito.";
 
   return (
     <>
@@ -163,12 +155,15 @@ export function CookiePreferences() {
           aria-label="Preferenze cookie"
           aria-live="polite"
         >
+          <button type="button" className="cookie-banner-dismiss"
+            aria-label="Chiudi e usa solo i necessari" onClick={(event) => save(false, event.detail)}>
+            <span aria-hidden="true">×</span>
+          </button>
           <div>
-            <strong>Sei tu a scegliere cosa misurare.</strong>
+            <strong>Le tue preferenze cookie</strong>
             <p>
-              I cookie necessari sono sempre attivi. Le statistiche Fleetum
-              restano disattivate finché non le autorizzi. Non utilizziamo
-              strumenti di marketing in questa fase.
+              {statisticsUnavailable ? disabledReason
+                : "Usiamo strumenti necessari al funzionamento del sito. Puoi scegliere se attivare anche le statistiche di Fleetum."}
             </p>
             <a href="/cookie">Leggi la Cookie Policy</a>
           </div>
@@ -177,11 +172,11 @@ export function CookiePreferences() {
               Rifiuta non necessari
             </button>
             <button
-              className="cookie-accept"
+              disabled={statisticsUnavailable}
               type="button"
               onClick={(event) => save(true, event.detail)}
             >
-              Accetta Analytics
+              Accetta statistiche
             </button>
             <button
               data-cookie-return-focus="banner"
@@ -205,12 +200,14 @@ export function CookiePreferences() {
             ref={dialogRef}
             tabIndex={-1}
           >
+            <button type="button" className="cookie-banner-dismiss" aria-label="Chiudi le preferenze senza salvare"
+              onClick={() => setIsCustomizing(false)}><span aria-hidden="true">×</span></button>
             <span>Preferenze privacy</span>
             <h2 id="cookie-dialog-title">Scegli quali categorie autorizzare.</h2>
             <p id="cookie-dialog-description">
-              Le statistiche first-party Fleetum vengono inviate solo dopo il
-              consenso e usano identificatori pseudonimi. La scelta viene
-              memorizzata in questo browser.
+              Con il tuo permesso Fleetum misura le visite con identificatori
+              pseudonimi. Puoi cambiare la scelta in qualsiasi momento
+              dalla linguetta con il biscotto.
               {" "}<a href="/cookie">Leggi la Cookie Policy</a>
             </p>
             <div className="cookie-options">
@@ -223,14 +220,15 @@ export function CookiePreferences() {
               </label>
               <label>
                 <span>
-                  <strong>Analytics</strong>
+                  <strong>Statistiche</strong>
                   <small>
-                    Misurazione first-party pseudonima, solo dopo consenso.
+                    {statisticsUnavailable ? disabledReason : "Visite alle pagine e utilizzo dei moduli."}
                   </small>
                 </span>
                 <input
                   type="checkbox"
-                  checked={draftAnalytics}
+                  disabled={statisticsUnavailable}
+                  checked={draftAnalytics && !statisticsUnavailable}
                   onChange={(event) => setDraftAnalytics(event.target.checked)}
                 />
               </label>

@@ -1,5 +1,7 @@
 import { prisma } from "../../infrastructure/database/prisma/client.js";
 
+import { SIGNUP_PRIVACY_VERSION } from "../dtos/auth-dto.js";
+
 const ACTIVE_NOTICE = {
   version: "2026-05-05",
   title: "Informativa privacy gestionale",
@@ -15,6 +17,25 @@ const ACTIVE_NOTICE = {
 };
 
 export class PrivacyNoticeService {
+  // The registration notice belongs to Fleetum and is separate from the tenant notice.
+  // Never update a published edition: existing receipts must keep their original meaning.
+  async ensureSignupNotice() {
+    const version = `signup-${SIGNUP_PRIVACY_VERSION}`;
+    return prisma.privacyNotice.upsert({
+      where: { version },
+      create: {
+        version,
+        title: "Informativa per la creazione e la gestione dell’account Fleetum",
+        summary: "Presa visione durante la registrazione via modulo.",
+        content: `Informativa pubblica del ${SIGNUP_PRIVACY_VERSION}: https://fleetum.it/privacy#creazione-account`,
+        publishedAt: new Date(`${SIGNUP_PRIVACY_VERSION}T00:00:00.000Z`),
+        isActive: false
+      },
+      update: {},
+      select: { id: true, version: true }
+    });
+  }
+
   async ensureActiveNotice() {
     await prisma.privacyNotice.updateMany({
       where: { isActive: true, version: { not: ACTIVE_NOTICE.version } },

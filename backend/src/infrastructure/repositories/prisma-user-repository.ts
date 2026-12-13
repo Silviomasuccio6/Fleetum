@@ -74,6 +74,7 @@ export class PrismaUserRepository implements UserRepository {
     firstName: string;
     lastName: string;
     roleKey?: "ADMIN" | "MANAGER" | "OPERATOR" | "VIEWER";
+    signupNotice?: { id: string; version: string };
   }): Promise<UserEntity> {
     assertCompanyResourceView(input.tenantId);
     const role = await prisma.role.findUniqueOrThrow({ where: { key: input.roleKey ?? "OPERATOR" } });
@@ -84,6 +85,15 @@ export class PrismaUserRepository implements UserRepository {
         passwordHash: input.passwordHash,
         firstName: input.firstName,
         lastName: input.lastName,
+        // Nested creation makes the receipt and its account one write.
+        privacyAcceptances: input.signupNotice ? {
+          create: {
+            tenantId: input.tenantId,
+            noticeId: input.signupNotice.id,
+            version: input.signupNotice.version,
+            source: "signup"
+          }
+        } : undefined,
         roles: {
           create: {
             roleId: role.id

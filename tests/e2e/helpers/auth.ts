@@ -17,7 +17,7 @@ export const loginAs = async (page: Page, email = e2eEnv.email, password = e2eEn
     (error) => { if (error.name === "TimeoutError") return false; throw error; }
   );
   if (consentVisible) {
-    await consentDialog.getByRole("button", { name: "Solo necessari", exact: true }).click();
+    await consentDialog.getByRole("button", { name: /^(Rifiuta non necessari|Chiudi)$/ }).click();
   }
   await page.getByRole("button", { name: /accedi|entra|login/i }).click();
   await expect(page).toHaveURL(/dashboard|booking|anagrafiche|statistiche/, { timeout: 20_000 });

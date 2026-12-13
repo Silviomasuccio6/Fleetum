@@ -1,38 +1,54 @@
-.fleetum-cookie-banner {
+.fleetum-cookie-banner, .fleetum-cookie-tab {
+  --cookie-text: #152942;
+  --cookie-muted: #46596d;
+  --cookie-surface: #fff;
+  --cookie-edge: #bccad8;
+  --cookie-link: #174ca6;
+  color: var(--cookie-text);
+  background: var(--cookie-surface);
+  border: 1px solid var(--cookie-edge);
+  box-shadow: 0 8px 32px rgb(22 46 72 / 16%);
+  font-family: "Instrument Sans Variable", "Segoe UI", sans-serif;
+  box-sizing: border-box;
   position: fixed;
   z-index: 80;
-  left: clamp(14px, 3vw, 34px);
-  right: clamp(14px, 3vw, 34px);
-  bottom: clamp(14px, 3vw, 30px);
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 18px;
-  align-items: end;
-  max-width: 1040px;
-  margin: 0 auto;
-  padding: 20px;
-  border: 1px solid rgba(226, 232, 240, .92);
-  border-radius: 28px;
-  background: rgba(255,255,255,.9);
-  color: #07111f;
-  box-shadow: 0 34px 90px -52px rgba(15,23,42,.88);
-  backdrop-filter: blur(22px);
-  font-family: "Instrument Sans Variable", "Segoe UI", sans-serif;
 }
-
-.fleetum-cookie-banner span { color: #2563ff; text-transform: uppercase; letter-spacing: .16em; font-size: .72rem; font-weight: 950; }
-.fleetum-cookie-banner h2 { margin: 7px 0 6px; font-size: 1.08rem; }
-.fleetum-cookie-banner p { margin: 0; color: #64748b; line-height: 1.55; max-width: 720px; font-size: .93rem; }
-.fleetum-cookie-banner a { color: #1d4ed8; font-weight: 900; }
-.fleetum-cookie-actions { display: flex; gap: 9px; flex-wrap: wrap; justify-content: flex-end; }
-.fleetum-cookie-actions button { border: 1px solid #dbe5f2; border-radius: 999px; background: #fff; min-height: 42px; padding: 0 15px; font: inherit; font-size: .86rem; font-weight: 900; cursor: pointer; color: #0f172a; }
-.fleetum-cookie-actions .is-primary { color: #fff; border-color: transparent; background: linear-gradient(135deg, #0b1220, #2563ff 55%, #00b8a9); box-shadow: 0 18px 38px -24px rgba(37,99,255,.88); }
-.fleetum-cookie-options { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
-.fleetum-cookie-options label { display: inline-flex; align-items: center; gap: 8px; border: 1px solid #dbe5f2; border-radius: 999px; padding: 8px 11px; background: #f8fbff; font-weight: 850; }
-.fleetum-cookie-options small { color: #64748b; font-weight: 700; }
-
-@media (max-width: 760px) {
-  .fleetum-cookie-banner { grid-template-columns: 1fr; align-items: stretch; }
-  .fleetum-cookie-actions { justify-content: stretch; }
-  .fleetum-cookie-actions button { flex: 1 1 auto; }
+.dark :is(.fleetum-cookie-banner, .fleetum-cookie-tab) {
+  --cookie-text: #eef4fa; --cookie-muted: #c1ccda; --cookie-surface: #182637;
+  --cookie-edge: #617488; --cookie-link: #a7caff;
+}
+.fleetum-cookie-banner {
+  inset: auto max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  width: auto; margin-inline: auto; max-width: 800px;
+  max-height: calc(100dvh - 24px); overflow: auto;
+  border-radius: 22px; padding: 18px 20px;
+}
+.fleetum-cookie-banner[aria-hidden="true"] { pointer-events: none; }
+.fleetum-cookie-copy { padding-right: 36px; }
+.fleetum-cookie-banner h2 { margin: 0 0 5px; font-size: 1.05rem; font-weight: 720; line-height: 1.35; color: var(--cookie-text); }
+.fleetum-cookie-banner p { margin: 0; color: var(--cookie-muted); font-size: .925rem; line-height: 1.5; }
+.fleetum-cookie-banner a { color: var(--cookie-link); text-decoration: underline; }
+.fleetum-cookie-tab, .fleetum-cookie-banner button { cursor: pointer; }
+.fleetum-cookie-close {
+  position: absolute; top: 5px; right: 6px; width: 44px; height: 44px;
+  border: none; background: transparent; color: var(--cookie-text); font-size: 1.55rem;
+}
+.fleetum-cookie-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.fleetum-cookie-actions button {
+  min-height: 44px; padding: 5px 16px; border-radius: 999px;
+  background: var(--cookie-surface); color: var(--cookie-text); border: 1px solid var(--cookie-edge);
+  font: inherit; font-size: .9rem; font-weight: 650; line-height: 1.35; white-space: normal;
+}
+.fleetum-cookie-actions button:disabled { opacity: .65; cursor: default; }
+.fleetum-cookie-option { display: flex; gap: 8px; align-items: center; min-height: 44px; }
+.fleetum-cookie-option input { width: 18px; height: 18px; }
+.fleetum-cookie-tab {
+  right: 0; bottom: max(14%, env(safe-area-inset-bottom)); width: 46px; height: 44px;
+  display: grid; place-items: center; border-radius: 22px 0 0 22px;
+  border-right: 0; padding: 0; font-size: 1.2rem;
+}
+.fleetum-cookie-tab:focus-visible, .fleetum-cookie-banner :focus-visible { outline: 3px solid var(--cookie-link); outline-offset: -3px; }
+@media (max-width: 460px) {
+  .fleetum-cookie-banner { padding: 14px; border-radius: 16px; }
+  .fleetum-cookie-actions button { flex: 1 1 100%; }
 }

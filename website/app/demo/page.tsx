@@ -39,8 +39,8 @@ export default function DemoPage() {
                 <article>
                   <span>01</span>
                   <div>
-                    <strong>Tre dati iniziali</strong>
-                    <p>Nome, email di lavoro e dimensione flotta.</p>
+                    <strong>Indica i tuoi recapiti</strong>
+                    <p>Nome ed email di lavoro. Puoi indicare anche la dimensione della flotta.</p>
                   </div>
                 </article>
                 <article>
@@ -53,7 +53,7 @@ export default function DemoPage() {
                 <article>
                   <span>03</span>
                   <div>
-                    <strong>Parla con il team Fleetum</strong>
+                    <strong>Ricevi una risposta</strong>
                     <p>
                       Ti ricontatteremo per rispondere alla richiesta o
                       confermare l’appuntamento.

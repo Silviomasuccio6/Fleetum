@@ -25,7 +25,8 @@ const storage = (values: Record<string, string> = {}) => {
   const entries = new Map(Object.entries(values));
   return {
     getItem: (key: string) => entries.get(key) ?? null,
-    setItem: (key: string, value: string) => entries.set(key, value)
+    setItem: (key: string, value: string) => entries.set(key, value),
+    removeItem: (key: string) => entries.delete(key)
   };
 };
 
@@ -37,9 +38,9 @@ const buildEvent = sourceModule(new URL("../../backend/src/application/services/
 // Execute the actual form handler and consent helper against the actual API
 // schema/event builder. Browser, transport and hashing are synthetic; no DB or
 // real email is involved, and this does not claim mounted-browser coverage.
-const submitDemo = async (analytics: boolean | undefined, doNotTrack = "0") => {
+const submitDemo = async (analytics: boolean | undefined, doNotTrack = "0", statisticsEnabled = true) => {
   const consent = analytics === undefined ? {} : {
-    fleetum_cookie_consent_v1: JSON.stringify({ necessary: true, analytics, marketing: false })
+    fleetum_cookie_consent_v1: JSON.stringify({ necessary: true, analytics, marketing: false, version: "2026-12-13", acceptedAt: "2026-12-13T10:00:00Z" })
   };
   const browser = {
     location: new URL("https://fleetum.example.test/demo?utm_source=synthetic-campaign"),
@@ -49,7 +50,7 @@ const submitDemo = async (analytics: boolean | undefined, doNotTrack = "0") => {
     window: browser, document: { referrer: "https://synthetic-referrer.example.test/demo" },
     navigator: { doNotTrack }, crypto: { randomUUID: () => "synthetic-request-uuid" }
   };
-  const consentModule = sourceModule(new URL("../src/infrastructure/privacy/cookie-consent.ts", import.meta.url), {}, globals);
+  const consentModule = sourceModule(new URL("../src/infrastructure/privacy/cookie-consent.ts", import.meta.url), { "./statistics-config": { statisticsEnabled } }, globals);
   const analyticsModule = sourceModule(new URL("../src/application/usecases/public-analytics-usecases.ts", import.meta.url), {
     "../../infrastructure/api/api-base-url": { getApiBaseUrl: () => "/api" },
     "../../infrastructure/privacy/cookie-consent": consentModule
@@ -107,13 +108,14 @@ test("the React demo form explicitly preserves consented, lead-associated analyt
   assert.equal(event?.utmSource, "synthetic-campaign");
 });
 
-for (const { label, consent, dnt } of [
+for (const { label, consent, dnt, enabled } of [
+  { label: "measurement suspended at release", consent: true, dnt: "0", enabled: false },
   { label: "rejected", consent: false, dnt: "0" },
   { label: "missing", consent: undefined, dnt: "0" },
   { label: "Do Not Track", consent: true, dnt: "1" }
 ]) {
   test(`the React demo form creates no analytics context or event with ${label} consent`, async () => {
-    const body = await submitDemo(consent, dnt);
+    const body = await submitDemo(consent, dnt, enabled);
     const input = schema.parse(body);
     assert.equal(input.consentAnalytics, false);
     assert.equal(input.visitorId, undefined);

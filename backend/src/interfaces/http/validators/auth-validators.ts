@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SIGNUP_PRIVACY_VERSION } from "../../../application/dtos/auth-dto.js";
 import { newTenantPasswordSchema } from "./new-password-schema.js";
 import { signupCompanySchema } from "./tenant-profile-validators.js";
 
@@ -20,8 +21,12 @@ export const signupSchema = z.object({
   phone: optionalText(40),
   adminRole: optionalText(80),
   privacyAccepted: z.boolean().optional().default(false),
+  privacyNoticeVersion: z.literal(SIGNUP_PRIVACY_VERSION).optional(),
   company: signupCompanySchema,
   password: newTenantPasswordSchema
+}).refine(input => !input.privacyNoticeVersion || input.privacyAccepted, {
+  message: "Conferma la presa visione dell’informativa indicata.",
+  path: ["privacyAccepted"]
 });
 
 export const loginSchema = z.object({

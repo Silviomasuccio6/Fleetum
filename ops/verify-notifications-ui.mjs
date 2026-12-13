@@ -150,7 +150,7 @@ try{
   app.on('pageerror',error=>pageErrors.push(error.message));await app.clock.install();
   await appContext.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin!==base.origin){external.push(url.origin);return route.abort();}return route.continue()});
   await app.goto(new URL('/booking?bookingId=demo-booking-1',base).href);
-  const cookies=app.getByRole('button',{name:'Solo necessari',exact:true});await cookies.waitFor();await cookies.click();await cookies.waitFor({state:'hidden'});
+  const cookies=app.getByRole('dialog',{name:'Preferenze cookie Fleetum'}).getByRole('button',{name:/^(Rifiuta non necessari|Chiudi)$/});await cookies.waitFor();await cookies.click();await cookies.waitFor({state:'hidden'});
   const section=app.locator('details.booking-detail-section').filter({has:app.getByRole('heading',{name:'Pagamenti e garanzie',exact:true})});await section.locator('summary').click();
   await section.getByRole('button',{name:'Aggiorna',exact:true}).waitFor();
   await app.evaluate(async()=>{const{useSnackbarStore}=await import('/src/application/stores/snackbar-store.ts');useSnackbarStore.getState().clear()});

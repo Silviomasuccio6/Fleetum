@@ -13,6 +13,17 @@
 .access-header{margin-bottom:28px}
 .access-header h1{font-size:28px;line-height:1.25;letter-spacing:-.04em;font-weight:650}
 .access-header>p:last-child{font-size:14px;line-height:1.65;color:hsl(var(--muted-foreground));margin-top:10px}
+.signup-privacy-intro {
+  display: grid;
+  gap: 6px;
+  max-width: 76ch;
+  font-size: 14px;
+  line-height: 1.55;
+  color: hsl(var(--foreground));
+  overflow-wrap: anywhere;
+}
+.signup-privacy-intro p { margin: 0; }
+.signup-privacy-intro a { text-decoration: underline; text-underline-offset: .15em; }
 .access-form,.access-fields{display:grid;gap:20px;min-width:0}
 .access-fields{margin:0;padding:0;border:0}
 .access-field{display:grid;gap:7px;min-width:0}

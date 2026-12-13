@@ -1,5 +1,8 @@
 import { getApiBaseUrl } from "../../infrastructure/api/api-base-url";
-import { COOKIE_CONSENT_EVENT, hasAnalyticsConsent, type CookieConsent } from "../../infrastructure/privacy/cookie-consent";
+import {
+  attributionKey, clearAnalyticsSession, COOKIE_CONSENT_VERSION, sessionGrantKey,
+  sessionKey, syncAnalyticsPreference, visitorKey
+} from "../../infrastructure/privacy/cookie-consent";
 
 export type PublicAnalyticsEventType =
   | "PAGE_VIEW"
@@ -17,10 +20,6 @@ export type PublicAnalyticsEventType =
   | "LOGIN_CLICK"
   | "PRICING_VIEW";
 
-const sessionKey = "fleetum_public_session";
-const visitorKey = "fleetum_public_visitor";
-const attributionKey = "fleetum_public_attribution";
-
 type Attribution = {
   utmSource?: string;
   utmMedium?: string;
@@ -29,33 +28,17 @@ type Attribution = {
   utmTerm?: string;
 };
 
-type PendingPageView = {
-  metadata?: Record<string, unknown>;
-};
-
-let pendingPageView: PendingPageView | null = null;
-let consentListenerBound = false;
 let lastPageViewFingerprint = "";
 let lastPageViewAt = 0;
 
 const newTrackingId = () => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
-export const getOrCreatePublicVisitorId = () => {
-  if (typeof window === "undefined") return undefined;
-  const existing = window.localStorage.getItem(visitorKey);
+const trackingId = (storage: Storage, key: string) => {
+  const existing = storage.getItem(key);
   if (existing) return existing;
-  const next = newTrackingId();
-  window.localStorage.setItem(visitorKey, next);
-  return next;
-};
-
-const sessionId = () => {
-  if (typeof window === "undefined") return undefined;
-  const existing = window.sessionStorage.getItem(sessionKey);
-  if (existing) return existing;
-  const next = newTrackingId();
-  window.sessionStorage.setItem(sessionKey, next);
-  return next;
+  const fresh = newTrackingId();
+  storage.setItem(key, fresh);
+  return fresh;
 };
 
 const currentAttribution = (): Attribution => {
@@ -77,7 +60,12 @@ const currentAttribution = (): Attribution => {
 
   try {
     const stored = window.sessionStorage.getItem(attributionKey);
-    return stored ? (JSON.parse(stored) as Attribution) : {};
+    const value = stored ? JSON.parse(stored) : null;
+    if (!value || typeof value !== "object") return {};
+    for (const key of Object.keys(current) as (keyof Attribution)[]) {
+      if (typeof value[key] === "string") current[key] = value[key];
+    }
+    return current;
   } catch {
     return {};
   }
@@ -92,31 +80,42 @@ const safeReferrer = () => {
   }
 };
 
-const isDoNotTrackEnabled = () =>
-  typeof navigator !== "undefined" && (navigator.doNotTrack === "1" || (window as Window & { doNotTrack?: string }).doNotTrack === "1");
-
-export const getPublicAnalyticsContext = () => {
-  const attribution = currentAttribution();
-  return {
-    visitorId: getOrCreatePublicVisitorId(),
-    sessionId: sessionId(),
-    referrer: safeReferrer(),
-    utmSource: attribution.utmSource,
-    utmMedium: attribution.utmMedium,
-    utmCampaign: attribution.utmCampaign,
-    utmContent: attribution.utmContent,
-    utmTerm: attribution.utmTerm
-  };
-};
-
 export const getConsentedPublicAnalyticsContext = () => {
-  if (typeof window === "undefined" || isDoNotTrackEnabled() || !hasAnalyticsConsent()) return undefined;
-  return getPublicAnalyticsContext();
+  const choice = syncAnalyticsPreference();
+  if (!choice) return undefined;
+  try {
+    const visitorId = trackingId(window.localStorage, visitorKey);
+    if (window.sessionStorage.getItem(sessionGrantKey) !== visitorId) {
+      clearAnalyticsSession();
+      window.sessionStorage.setItem(sessionGrantKey, visitorId);
+    }
+    return {
+      visitorId, sessionId: trackingId(window.sessionStorage, sessionKey),
+      consentVersion: COOKIE_CONSENT_VERSION, referrer: safeReferrer(), ...currentAttribution()
+    };
+  } catch {
+    // Statistics are optional when browser storage is unavailable or full.
+    clearAnalyticsSession();
+    try { window.localStorage.removeItem(visitorKey); } catch { /* Storage blocked. */ }
+    return undefined;
+  }
 };
 
-const sendPublicEvent = (eventType: PublicAnalyticsEventType, metadata?: Record<string, unknown>) => {
-  if (isDoNotTrackEnabled()) return;
-  const context = getPublicAnalyticsContext();
+export function clearLastPublicPage() {
+  lastPageViewFingerprint = "";
+  lastPageViewAt = 0;
+}
+
+export const trackPublicEvent = (eventType: PublicAnalyticsEventType, metadata?: Record<string, unknown>) => {
+  const context = getConsentedPublicAnalyticsContext();
+  if (!context) { clearLastPublicPage(); return; }
+  if (eventType === "PAGE_VIEW") {
+    const fingerprint = window.location.pathname;
+    const now = Date.now();
+    if (fingerprint === lastPageViewFingerprint && now - lastPageViewAt < 1200) return;
+    lastPageViewFingerprint = fingerprint;
+    lastPageViewAt = now;
+  }
   const payload = {
     eventType,
     path: window.location.pathname,
@@ -129,8 +128,9 @@ const sendPublicEvent = (eventType: PublicAnalyticsEventType, metadata?: Record<
   const body = JSON.stringify(payload);
 
   if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
-    const sent = navigator.sendBeacon(url, new Blob([body], { type: "application/json" }));
-    if (sent) return;
+    try {
+      if (navigator.sendBeacon(url, new Blob([body], { type: "application/json" }))) return;
+    } catch { /* The browser may reject the beacon; use the normal transport. */ }
   }
 
   fetch(url, {
@@ -141,38 +141,4 @@ const sendPublicEvent = (eventType: PublicAnalyticsEventType, metadata?: Record<
   }).catch(() => {
     // Analytics non deve mai bloccare navigazione o form pubblici.
   });
-};
-
-const bindConsentListener = () => {
-  if (typeof window === "undefined" || consentListenerBound) return;
-  consentListenerBound = true;
-
-  window.addEventListener(COOKIE_CONSENT_EVENT, (event) => {
-    const consent = (event as CustomEvent<CookieConsent>).detail;
-    if (!consent?.analytics || !pendingPageView) return;
-    const queued = pendingPageView;
-    pendingPageView = null;
-    sendPublicEvent("PAGE_VIEW", queued.metadata);
-  });
-};
-
-export const trackPublicEvent = (eventType: PublicAnalyticsEventType, metadata?: Record<string, unknown>) => {
-  if (typeof window === "undefined") return;
-  if (!hasAnalyticsConsent()) {
-    if (eventType === "PAGE_VIEW") {
-      pendingPageView = { metadata };
-      bindConsentListener();
-    }
-    return;
-  }
-
-  if (eventType === "PAGE_VIEW") {
-    const fingerprint = `${window.location.pathname}:${JSON.stringify(metadata ?? {})}`;
-    const now = Date.now();
-    if (fingerprint === lastPageViewFingerprint && now - lastPageViewAt < 1200) return;
-    lastPageViewFingerprint = fingerprint;
-    lastPageViewAt = now;
-  }
-
-  sendPublicEvent(eventType, metadata);
 };

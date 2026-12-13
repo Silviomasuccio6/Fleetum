@@ -39,7 +39,7 @@ const changeScenario = async (value) => {
 try {
   await page.goto(`${base}/booking`);
   await page.getByRole("heading", { name: "Prenotazioni", exact: true }).waitFor();
-  const cookie = page.getByRole("button", { name: "Solo necessari", exact: true });
+  const cookie = page.getByRole("dialog", { name: /Preferenze cookie Fleetum|Fleetum cookie preferences/ }).getByRole("button", { name: /^(Rifiuta non necessari|Chiudi)$/ });
   if (await cookie.isVisible()) await cookie.click();
   await waitRows(12);
   await check("Desktop calendar and common navigation", async () => {

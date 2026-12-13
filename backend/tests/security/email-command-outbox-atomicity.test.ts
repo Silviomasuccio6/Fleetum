@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { publicDemoRequestSchema } from "../../src/interfaces/http/validators/public-validators.js";
 import { after, before, describe, it } from "node:test";
 import { InvoiceService } from "../../src/application/services/invoice-service.js";
 import { prisma } from "../../src/infrastructure/database/prisma/client.js";
+import { emailSender, type SendEmailInput } from "../../src/infrastructure/email/email-sender.js";
 import { EmailQueueService } from "../../src/infrastructure/email/email-queue-service.js";
 import { RentalBookingsController } from "../../src/interfaces/http/controllers/rental-bookings-controller.js";
 import { emailQueueCronService, handlePublicDemoRequest } from "../../src/interfaces/http/routes/index.js";
@@ -228,6 +231,44 @@ describe("email command outbox atomicity", () => {
     assert.equal(await prisma.invoiceDelivery.count({ where: { invoiceId: invoice.id } }), deliveryCount);
   });
 
+  it("delivers the selected plans to a local recipient with optional fields left empty", async () => {
+    const originalSend = emailSender.send;
+    const inbox: SendEmailInput[] = [];
+    emailSender.send = async (input) => {
+      inbox.push(input);
+      return { provider: "resend", id: `synthetic-receipt-${inbox.length}` };
+    };
+    try {
+      for (const plan of ["Starter", "Pro", "Enterprise"]) {
+        const key = `plan-${plan}-${runId}`;
+        const req = {
+          headers: { "x-idempotency-key": key }, body: {
+            fullName: "Referente Collaudo", email: `${plan.toLowerCase()}@fleetum-qa.invalid`,
+            companyName: "Flotta Sintetica", source: runId, message: `Piano di interesse: ${plan}.`
+          }
+        };
+        const before = inbox.length;
+        const accepted = response(), retry = response();
+        await handlePublicDemoRequest(req as any, accepted as any);
+        await handlePublicDemoRequest(req as any, retry as any);
+        assert.equal(accepted.statusCode, 202);
+        assert.equal((accepted.body as { delivery: { status: string } }).delivery.status, "SENT");
+        assert.equal(retry.headers["Idempotency-Replayed"], "true");
+        assert.equal(inbox.length, before + 1);
+        assert.equal(inbox[before].replyTo, req.body.email);
+        assert.match(inbox[before].text, new RegExp(`Piano di interesse: ${plan}\\.`));
+        assert.match(inbox[before].html ?? "", new RegExp(plan));
+        assert.doesNotMatch(inbox[before].text, /Dimensione flotta:/);
+        const lead = await prisma.demoLead.findUniqueOrThrow({ where: { idempotencyKey: key } });
+        assert.equal(lead.fleetSize, null);
+        assert.equal(lead.visitorId, null);
+        assert.equal(lead.sessionId, null);
+      }
+    } finally {
+      emailSender.send = originalSend;
+    }
+  });
+
   it("creates one demo lead and outbox row, rejects changed replays, and rolls back enqueue failures", async () => {
     const originalProcessPending = emailQueueCronService.processPending;
     const originalEnqueue = emailQueueCronService.enqueue;
@@ -260,6 +301,18 @@ describe("email command outbox atomicity", () => {
       assert.equal(await prisma.emailQueue.count({ where: { id: lead.emailQueueId! } }), 1);
       assert.equal(await prisma.websiteEvent.count({ where: { visitorId: privacyHash(`${runId}-visitor`) } }), 1);
       assert.ok(first.headers["Idempotency-Replayed"] === "true" || second.headers["Idempotency-Replayed"] === "true");
+
+      const revoked = { ...request, body: { ...body, consentAnalytics: false, visitorId: undefined } };
+      for (const hash of [
+        lead.requestHash, createHash("sha256").update(JSON.stringify(publicDemoRequestSchema.parse(body))).digest("hex")
+      ]) {
+        await prisma.demoLead.update({ where: { id: lead.id }, data: { requestHash: hash } });
+        const afterRevocation = response();
+        await handlePublicDemoRequest(revoked, afterRevocation as any);
+        assert.equal(afterRevocation.statusCode, 202);
+        assert.equal(afterRevocation.headers["Idempotency-Replayed"], "true");
+      }
+      assert.equal(await prisma.demoLead.count({ where: { idempotencyKey: key } }), 1);
 
       const retryVisitor = `${runId}-retry-visitor`;
       const retryRequest = {

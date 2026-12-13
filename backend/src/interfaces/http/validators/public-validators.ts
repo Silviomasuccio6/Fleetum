@@ -18,6 +18,8 @@ const optionalCleanText = (max: number) =>
 
 const emptyToUndefined = (value: unknown) => (typeof value === "string" && value.trim() === "" ? undefined : value);
 
+const analyticsConsentVersion = z.literal("2026-12-13").optional();
+
 const trackingIdSchema = z.preprocess(
   emptyToUndefined,
   z.string().trim().min(8).max(160).regex(/^[a-zA-Z0-9._:-]+$/).optional()
@@ -60,6 +62,7 @@ export const publicDemoRequestSchema = z.object({
   visitorId: trackingIdSchema,
   sessionId: trackingIdSchema,
   consentAnalytics: z.boolean().default(false),
+  consentVersion: analyticsConsentVersion,
   websiteUrl: z.string().trim().max(0).optional()
 });
 
@@ -92,6 +95,7 @@ export const publicAnalyticsEventSchema = z.object({
   visitorId: trackingIdSchema,
   sessionId: trackingIdSchema,
   consentAnalytics: z.boolean().default(false),
+  consentVersion: analyticsConsentVersion,
   metadata: analyticsMetadataSchema
 });
 
