@@ -1,4 +1,11 @@
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Preserve the existing format check with bounded, linear scans. A dot
+// must have at least one domain character on each side.
+const hasEmailFormat = (email: string): boolean => {
+  const at = email.indexOf("@");
+  if (at < 1 || email.indexOf("@", at + 1) !== -1 || /\s/.test(email)) return false;
+  const dot = email.indexOf(".", at + 2);
+  return dot !== -1 && dot < email.length - 1;
+};
 const sdiPattern = /^[A-Z0-9]{7}$/;
 const italianPostalCodePattern = /^\d{5}$/;
 const countryCodePattern = /^[A-Z]{2}$/;
@@ -117,7 +124,7 @@ export const isLikelyPlaceholderText = (value?: string | null) => {
 
 export const isLikelyPlaceholderEmail = (value?: string | null) => {
   const email = String(value ?? "").trim().toLowerCase();
-  if (!emailPattern.test(email)) return false;
+  if (!hasEmailFormat(email)) return false;
   const [localPart, domain = ""] = email.split("@");
   return (
     placeholderExactValues.has(comparable(localPart)) ||
@@ -228,7 +235,7 @@ export const validateCompanyRegistrationDraft = (input: CompanyRegistrationDraft
 
   if (!countryCodePattern.test(country)) errors.push({ field: "country", code: "COUNTRY_INVALID", message: "Seleziona una nazione valida." });
   if (!hasText(input.tenantName) || isLikelyPlaceholderText(input.tenantName)) errors.push({ field: "tenantName", code: "COMPANY_NAME_REQUIRED", message: "Inserisci una ragione sociale reale, non un valore di test." });
-  if (!hasText(input.companyEmail) || !emailPattern.test(companyEmail) || isLikelyPlaceholderEmail(companyEmail)) errors.push({ field: "companyEmail", code: "COMPANY_EMAIL_INVALID", message: "Inserisci un'email aziendale reale e verificabile, non un placeholder." });
+  if (!hasText(input.companyEmail) || !hasEmailFormat(companyEmail) || isLikelyPlaceholderEmail(companyEmail)) errors.push({ field: "companyEmail", code: "COMPANY_EMAIL_INVALID", message: "Inserisci un'email aziendale reale e verificabile, non un placeholder." });
   if (!hasText(input.companyPhone) || isLikelyPlaceholderPhone(input.companyPhone)) errors.push({ field: "companyPhone", code: "COMPANY_PHONE_REQUIRED", message: "Inserisci un telefono aziendale valido, non un numero di test." });
   if (!hasText(input.legalAddress) || isLikelyPlaceholderText(input.legalAddress)) errors.push({ field: "legalAddress", code: "LEGAL_ADDRESS_REQUIRED", message: "Inserisci la sede legale reale, non un valore di test." });
 
@@ -238,7 +245,7 @@ export const validateCompanyRegistrationDraft = (input: CompanyRegistrationDraft
     if (!hasText(input.city) || isLikelyPlaceholderText(input.city)) errors.push({ field: "city", code: "CITY_REQUIRED", message: "Seleziona il comune." });
     if (!/^[A-Z]{2}$/.test(String(input.province ?? "").trim().toUpperCase())) errors.push({ field: "province", code: "PROVINCE_INVALID", message: "Seleziona una provincia italiana valida." });
     if (!italianPostalCodePattern.test(normalizePostalCode(input.postalCode)) || isLikelyPlaceholderPostalCode(input.postalCode, country)) errors.push({ field: "postalCode", code: "POSTAL_CODE_INVALID", message: "Il CAP italiano deve contenere 5 cifre reali." });
-    if (!pec || !emailPattern.test(pec) || isLikelyPlaceholderEmail(pec)) errors.push({ field: "pec", code: "PEC_REQUIRED", message: "Inserisci una PEC valida. Lo SDI verrà verificato manualmente o tramite provider." });
+    if (!pec || !hasEmailFormat(pec) || isLikelyPlaceholderEmail(pec)) errors.push({ field: "pec", code: "PEC_REQUIRED", message: "Inserisci una PEC valida. Lo SDI verrà verificato manualmente o tramite provider." });
     if (sdi && !isValidSdiCodeFormat(sdi)) errors.push({ field: "sdiCode", code: "SDI_CODE_INVALID", message: "Il codice SDI deve avere 7 caratteri reali: non usare codici di test o placeholder." });
   } else {
     if (!hasEnoughIdentifierEntropy(vat)) errors.push({ field: "vatNumber", code: "VAT_OR_TAX_ID_REQUIRED", message: "Inserisci un identificativo fiscale/VAT reale per l'azienda estera." });

@@ -17,6 +17,22 @@ describe("company registration validation", () => {
     assert.equal(frontendValidation, backendValidation);
   });
 
+  it("accepts the same normalized contact formats for corporate email and PEC", () => {
+    for (const address of [" office+qa@branch.fleet.invalid ", "Admin@Pec.Fleet.Invalid", "sales@a.b"]) {
+      const errors = validateCompanyRegistrationDraft({ country: "IT", companyEmail: address, pec: address });
+      assert.ok(errors.every(({ field }) => field !== "companyEmail" && field !== "pec"));
+    }
+  });
+
+  it("keeps rejecting incomplete, ambiguous and placeholder addresses in both fields", () => {
+    for (const address of ["", "office", "@fleet.invalid", "office@fleet", "a@.io", "a@fleet.",
+      "one@two@fleet.invalid", "a b@fleet.invalid", "a@fleet.\tinvalid", "contact@example.com"]) {
+      const errors = validateCompanyRegistrationDraft({ country: "IT", companyEmail: address, pec: address });
+      assert.ok(errors.some(({ code }) => code === "COMPANY_EMAIL_INVALID"));
+      assert.ok(errors.some(({ code }) => code === "PEC_REQUIRED"));
+    }
+  });
+
   it("validates Italian VAT checksum", () => {
     assert.equal(isValidItalianVatNumber("07643520567"), true);
     assert.equal(isValidItalianVatNumber("12345678901"), false);
