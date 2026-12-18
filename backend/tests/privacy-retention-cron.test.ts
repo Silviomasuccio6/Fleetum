@@ -9,7 +9,7 @@ import { metrics } from "../src/infrastructure/observability/metrics.js";
 
 const original = {
   schedule: cron.schedule, findMany: prisma.tenant.findMany, findFirst: prisma.tenant.findFirst,
-  enabled: env.PRIVACY_RETENTION_CRON_ENABLED, global: env.PRIVACY_RETENTION_GLOBAL_ENABLED,
+  targets: env.PRIVACY_RETENTION_TARGETS, enabled: env.PRIVACY_RETENTION_CRON_ENABLED, global: env.PRIVACY_RETENTION_GLOBAL_ENABLED,
   info: logger.info, error: logger.error, observe: metrics.observeRetentionRun
 };
 afterEach(() => {
@@ -17,6 +17,7 @@ afterEach(() => {
   prisma.tenant.findMany = original.findMany;
   prisma.tenant.findFirst = original.findFirst;
   env.PRIVACY_RETENTION_CRON_ENABLED = original.enabled;
+  env.PRIVACY_RETENTION_TARGETS = original.targets;
   env.PRIVACY_RETENTION_GLOBAL_ENABLED = original.global;
   logger.info = original.info; logger.error = original.error;
   metrics.observeRetentionRun = original.observe;
@@ -43,7 +44,10 @@ const harness = (ids: string[], service: object) => {
   (logger as any).info = (data: unknown) => events.push(data);
   (logger as any).error = (data: unknown) => events.push(data);
   (metrics as any).observeRetentionRun = (data: unknown) => events.push(data);
-  startPrivacyRetentionCron(service as any);
+  startPrivacyRetentionCron({
+    previewGlobalRetention: async () => ({ candidates: { websiteEvents: 0, emailQueuePayloads: 0 } }),
+    ...service
+  } as any);
   return { run: () => callback(), events };
 };
 
@@ -94,6 +98,7 @@ test("a global cleanup failure does not suppress tenant cleanup and inactive cro
     runRetention: async () => { calls++; return zero(); }
   });
   env.PRIVACY_RETENTION_GLOBAL_ENABLED = true;
+  env.PRIVACY_RETENTION_TARGETS = ["events"];
   await h.run(); assert.equal(calls, 1);
   assert.equal(JSON.stringify(h.events).includes("private-global-payload"), false);
   env.PRIVACY_RETENTION_CRON_ENABLED = false;
@@ -109,4 +114,39 @@ test("enumeration failure releases the overlap guard so a later tick can recover
   prisma.tenant.findMany = findMany;
   await h.run(); assert.equal(calls, 1);
   assert.equal(JSON.stringify(h.events).includes("private-query-payload"), false);
+});
+
+test("a master switch alone cannot enable deletion, and selected archives are processed independently", async () => {
+  const previous = env.PRIVACY_RETENTION_TARGETS;
+  const processed: string[] = [];
+  const h = harness([], {
+    runGlobalRetention: async (input: any) => {
+      processed.push(input.target);
+      if (input.target === "events") throw new Error("private-error");
+      return { deleted: {}, purged: {} };
+    }
+  });
+  try {
+    env.PRIVACY_RETENTION_GLOBAL_ENABLED = true;
+    env.PRIVACY_RETENTION_TARGETS = [];
+    await h.run();
+    assert.deepEqual(processed, []);
+    env.PRIVACY_RETENTION_TARGETS = ["events", "queue"];
+    await h.run();
+    assert.deepEqual(processed, ["events", "queue"]);
+    assert.ok(h.events.some((e: any) => e.globalFailed === true));
+    assert.ok(!JSON.stringify(h.events).includes("private-error"));
+  } finally { env.PRIVACY_RETENTION_TARGETS = previous; }
+});
+
+test("disabled global writes still report aggregate backlog without purging", async () => {
+  let writes = 0;
+  const h = harness([], {
+    previewGlobalRetention: async () => ({ candidates: { websiteEvents: 7, emailQueuePayloads: 11 } }),
+    runGlobalRetention: async () => { writes++; }
+  });
+  await h.run();
+  assert.equal(writes, 0);
+  assert.ok(h.events.some((e: any) => e.global?.enabled === false &&
+    e.global.remaining.websiteEvents === 7 && e.global.remaining.emailQueuePayloads === 11));
 });

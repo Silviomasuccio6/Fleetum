@@ -209,6 +209,43 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
     if (certificateRoot) await fs.rm(certificateRoot, { recursive: true, force: true });
   });
 
+  it("counts successful demo submissions without visit, device or contact attributes", async () => {
+    const browser = new BrowserSession();
+    const before = await prisma.websiteEvent.findMany({
+      where: { eventType: "DEMO_FORM_SUBMIT" }, select: { id: true }
+    });
+    const data = {
+      eventType: "DEMO_FORM_SUBMIT", path: "/demo?reference=synthetic",
+      visitorId: "test-visitor", sessionId: "test-session", utmCampaign: "test",
+      referrer: "https://example.invalid/", metadata: { leadId: "example", fleetSize: "11-30" }
+    };
+    for (const consent of [{ consentAnalytics: false }, { consentAnalytics: true, consentVersion: "2026-12-14" }]) {
+      const result = await browser.request("/public/analytics/event", "POST", { ...data, ...consent });
+      assert.equal(result.status, 202);
+      assert.equal(result.body.stored, false);
+    }
+    const result = await browser.request("/public/analytics/event", "POST", {
+      ...data, consentAnalytics: true, consentVersion: "2026-12-18"
+    });
+    assert.equal(result.status, 202);
+    assert.equal(result.body.stored, true);
+    const events = await prisma.websiteEvent.findMany({
+      where: { eventType: "DEMO_FORM_SUBMIT", id: { notIn: before.map(e => e.id) } }
+    });
+    assert.equal(events.length, 1);
+    const [event] = events;
+    try {
+      assert.equal(event.path, "/demo");
+      assert.deepEqual(event.metadata, { consentVersion: "2026-12-18" });
+      for (const key of ["visitorId", "sessionId", "referrer", "utmSource", "utmCampaign",
+        "utmMedium", "utmContent", "utmTerm", "ipHash", "userAgentHash", "browser", "deviceType"] as const) {
+        assert.equal(event[key], null, key);
+      }
+    } finally {
+      await prisma.websiteEvent.delete({ where: { id: event.id } });
+    }
+  });
+
   it("links only the displayed registration notice to the account and keeps tenant receipts separate", async () => {
     const browser = new BrowserSession();
     const email = `registrazione-${randomUUID()}@fleetum-qa.invalid`;
@@ -221,22 +258,27 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
       }
     };
     for (const invalid of [
+      { privacyAccepted: { acknowledged: false, version: "2026-12-18" } },
+      { privacyAccepted: { acknowledged: true, version: "2099-01-01" } },
+      { privacyAccepted: { acknowledged: true, version: "2026-12-13" } },
+      { privacyAccepted: { acknowledged: true, version: "2026-12-14" } },
+      { privacyAccepted: { acknowledged: true, version: "2026-12-18" }, privacyNoticeVersion: "2026-12-18" },
       { privacyNoticeVersion: "2099-01-01", privacyAccepted: true },
-      { privacyNoticeVersion: "2026-12-13", privacyAccepted: false }
+      { privacyNoticeVersion: "2026-12-18", privacyAccepted: false }
     ]) {
       const result = await browser.request("/auth/signup", "POST", { ...payload, ...invalid });
       assert.equal(result.status, 422);
       assert.equal(await prisma.user.count({ where: { email } }), 0);
     }
     const created = await browser.request("/auth/signup", "POST", {
-      ...payload, privacyAccepted: true, privacyNoticeVersion: "2026-12-13"
+      ...payload, privacyAccepted: { acknowledged: true, version: "2026-12-18" }
     });
     assert.equal(created.status, 201);
     tenantIds.push(created.body.tenantId);
     const where = { tenantId: created.body.tenantId, userId: created.body.user.id };
     const receipts = await prisma.privacyAcceptance.findMany({ where, include: { notice: true } });
     assert.equal(receipts.length, 1);
-    assert.equal(receipts[0].version, "signup-2026-12-13");
+    assert.equal(receipts[0].version, "signup-2026-12-18");
     assert.equal(receipts[0].notice.isActive, false);
     assert.equal(receipts[0].source, "signup");
     assert.equal(receipts[0].ipAddress, null);

@@ -119,7 +119,9 @@ export const trackPublicEvent = (eventType: PublicAnalyticsEventType, metadata?:
     lastPageViewFingerprint = fingerprint;
     lastPageViewAt = now;
   }
-  const payload = {
+  const payload = eventType === "DEMO_FORM_SUBMIT" ? {
+    eventType, path: "/demo", consentAnalytics: true, consentVersion: context.consentVersion
+  } : {
     eventType,
     path: window.location.pathname,
     ...context,

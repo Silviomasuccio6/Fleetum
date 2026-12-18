@@ -50,6 +50,18 @@ const toCsvList = (value?: string) =>
     .map((x) => x.trim())
     .filter(Boolean);
 
+export const retentionTargets = ["events", "queue", "failedReminders"] as const;
+export type RetentionTarget = typeof retentionTargets[number];
+export const isRetentionTarget = (value: string): value is RetentionTarget =>
+  retentionTargets.some(target => target === value);
+
+const configuredTargets = [...new Set(toCsvList(process.env.PRIVACY_RETENTION_TARGETS))];
+if (!configuredTargets.every(isRetentionTarget)) throw new Error("Invalid PRIVACY_RETENTION_TARGETS");
+const failedReminderDays = process.env.PRIVACY_RETENTION_FAILED_REMINDER_DAYS?.trim();
+if (configuredTargets.includes("failedReminders") && !failedReminderDays) {
+  throw new Error("Explicit PRIVACY_RETENTION_FAILED_REMINDER_DAYS required for failedReminders");
+}
+
 const parseTrustProxy = (value?: string): boolean | number | string => {
   if (!value) return false;
   const normalized = value.trim().toLowerCase();
@@ -219,6 +231,13 @@ export const env = {
   PRIVACY_RETENTION_CRON_ENABLED,
   PRIVACY_RETENTION_CRON_SCHEDULE: process.env.PRIVACY_RETENTION_CRON_SCHEDULE ?? "30 3 * * *",
   PRIVACY_RETENTION_GLOBAL_ENABLED,
+  PRIVACY_RETENTION_TARGETS: configuredTargets,
+  PRIVACY_RETENTION_BATCH_SIZE: toIntInRange(
+    process.env.PRIVACY_RETENTION_BATCH_SIZE ?? "500", "PRIVACY_RETENTION_BATCH_SIZE", 1, 1000
+  ),
+  PRIVACY_RETENTION_FAILED_REMINDER_DAYS: failedReminderDays
+    ? toIntInRange(failedReminderDays, "PRIVACY_RETENTION_FAILED_REMINDER_DAYS", 1, 3650)
+    : undefined,
   PRIVACY_RETENTION_DELETED_FILE_GRACE_DAYS: toIntInRange(
     process.env.PRIVACY_RETENTION_DELETED_FILE_GRACE_DAYS ?? "30",
     "PRIVACY_RETENTION_DELETED_FILE_GRACE_DAYS",

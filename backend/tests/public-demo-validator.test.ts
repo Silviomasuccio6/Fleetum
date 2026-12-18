@@ -32,15 +32,15 @@ test("public demo request treats optional empty fields as missing", () => {
   assert.equal(parsed.consentAnalytics, false);
 });
 
-test("public demo request records analytics consent only when explicitly supplied", () => {
+test("public demo request ignores tracking even with an explicit grant", () => {
   const parsed = publicDemoRequestSchema.parse({
     companyName: "Autonoleggio Demo",
     fullName: "Mario Rossi",
     email: "mario.rossi@example.com",
-    consentAnalytics: true
+    consentAnalytics: true, consentVersion: "2026-12-18"
   });
 
-  assert.equal(parsed.consentAnalytics, true);
+  assert.equal(parsed.consentAnalytics, false);
 });
 
 test("public demo request rejects invalid email and unsafe oversize payload", () => {
@@ -57,7 +57,7 @@ test("public demo request rejects invalid email and unsafe oversize payload", ()
 test("public analytics event accepts privacy-safe attribution fields", () => {
   const parsed = publicAnalyticsEventSchema.parse({
     eventType: "CTA_CLICK",
-    consentVersion: "2026-12-13",
+    consentVersion: "2026-12-18",
     path: "/prezzi",
     referrer: "https://google.com",
     visitorId: "visitor-12345678",
@@ -77,7 +77,7 @@ test("public analytics event accepts privacy-safe attribution fields", () => {
   });
 
   assert.equal(parsed.consentAnalytics, true);
-  assert.equal(parsed.consentVersion, "2026-12-13");
+  assert.equal(parsed.consentVersion, "2026-12-18");
   assert.equal(parsed.utmContent, "hero");
   assert.equal(parsed.visitorId, "visitor-12345678");
 });
@@ -133,4 +133,18 @@ test("oversized analytics metadata is rejected before its values are visited", (
   assert.equal(result.success, false);
   if (result.success) throw new Error("Oversized metadata must be rejected.");
   assert.deepEqual(result.error.flatten().fieldErrors.metadata, ["Troppi campi metadata analytics"]);
+});
+
+test("earlier forms can still contact us without granting measurement for the new notice", () => {
+  for (const consentVersion of [undefined, "2026-12-13", "2026-12-14", "2026-12-16"]) {
+    const attribution = { consentVersion, consentAnalytics: true, visitorId: "visitor-synthetic", utmSource: "example" };
+    const contact = publicDemoRequestSchema.parse({
+      companyName: "Esempio", fullName: "Referente QA", email: "qa@example.invalid", ...attribution
+    });
+    assert.equal(contact.consentAnalytics, false);
+    assert.ok(!("visitorId" in contact));
+    assert.ok(!("utmSource" in contact));
+    const page = publicAnalyticsEventSchema.parse({ eventType: "PAGE_VIEW", path: "/", ...attribution });
+    assert.equal(page.consentAnalytics, false);
+  }
 });

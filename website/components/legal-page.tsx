@@ -34,6 +34,8 @@ export function LegalPage({ document }: { document: Document }) {
                   <span>{String(index + 1).padStart(2, "0")}</span>
                   <h2>{title}</h2>
                   <p>{copy}</p>
+                  {id === "trasferimenti" && <p><a href="https://resend.com/legal/dpa" rel="noreferrer">Accordo sul trattamento dei dati di Resend</a></p>}
+                  {id === "fornitori-cookie" && <p><a href="/privacy#destinatari">Destinatari e trasferimenti</a></p>}
                   {id === "diritti" && <p><a href="https://www.garanteprivacy.it/i-miei-diritti">Come esercitare i diritti e presentare un reclamo</a></p>}
                   {id === "sicurezza-statistiche" && <p><a href="/cookie">Leggi come gestire le preferenze cookie</a></p>}
                   {id === "eventi" && <p><a href="/privacy#diritti">Diritti e contatto del titolare</a></p>}

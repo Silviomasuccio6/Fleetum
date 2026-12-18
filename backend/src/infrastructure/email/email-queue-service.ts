@@ -6,7 +6,8 @@ import { prisma } from "../database/prisma/client.js";
 import { emailSender } from "./email-sender.js";
 import { PlatformInvoiceOutboxProcessor } from "./platform-invoice-outbox.js";
 import { dispatchScheduledReport } from "./scheduled-report-dispatch.js";
-import { dispatchReminderEmail, openReminderStatuses } from "./reminder-email-dispatch.js";
+import { AppError } from "../../shared/errors/app-error.js";
+import { automaticReminderTypes, dispatchReminderEmail, openReminderStatuses } from "./reminder-email-dispatch.js";
 import { dispatchContractEmail } from "./contract-email-dispatch.js";
 import { ContractDispatchBlocked } from "./contract-site-authorization.js";
 import {
@@ -399,7 +400,10 @@ export class EmailQueueService {
           continue;
         }
 
-        const hasAttemptsLeft = !(error instanceof ContractDispatchBlocked) && nextAttempts < item.maxAttempts;
+        const invalidReminderSender = reminderTarget && error instanceof AppError &&
+          ["EMAIL_SENDER_INVALID", "EMAIL_PROVIDER_NOT_CONFIGURED", "EMAIL_PROVIDER_DISABLED"].includes(error.code);
+        const hasAttemptsLeft = !invalidReminderSender && !(error instanceof ContractDispatchBlocked) && nextAttempts < item.maxAttempts;
+        const holdAutomatic = !hasAttemptsLeft && reminderTarget && automaticReminderTypes.includes(reminderTarget.values.reminderType);
 
         try {
           await prisma.$transaction(async (tx) => {
@@ -412,6 +416,7 @@ export class EmailQueueService {
                 status: hasAttemptsLeft ? "PENDING" : "FAILED",
                 nextAttemptAt: hasAttemptsLeft ? nextAttemptAt : item.nextAttemptAt,
                 lastError: errorMessage,
+                ...(holdAutomatic ? { meta: { ...meta, automaticHold: true } as Prisma.InputJsonValue } : {}),
                 ...(signingEmail&&!hasAttemptsLeft?{meta:safeSigningMeta as Prisma.InputJsonValue}:{}),
                 processingToken: null,
                 processingStartedAt: null,

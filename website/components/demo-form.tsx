@@ -8,10 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import {
-  getConsentedPublicAnalyticsContext,
-  getPublicApiBaseUrl,
-} from "../lib/public-api";
+import { getPublicApiBaseUrl } from "../lib/public-api";
 import { trackPublicEvent } from "../lib/public-analytics";
 import { createDemoRequestKey } from "../lib/demo-request-key";
 import { plans } from "../lib/site-data";
@@ -210,12 +207,7 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
       source: window.location.hostname || "fleetum.it",
       websiteUrl: fieldValue(form, "websiteUrl"),
     };
-    const analyticsContext = getConsentedPublicAnalyticsContext();
-    const request = {
-      ...contact,
-      consentAnalytics: Boolean(analyticsContext),
-      ...(analyticsContext ?? {}),
-    };
+    const request = { ...contact, consentAnalytics: false };
     submissionInFlight.current = true;
     setIsSubmitting(true);
 
@@ -243,6 +235,10 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
         );
         return;
       }
+      if (response.status === 409 && result?.error === "IDEMPOTENCY_KEY_REUSED") {
+        setSaveError("Una richiesta precedente potrebbe essere già arrivata. Non inviarla di nuovo. Per una verifica scrivi a info@fleetum.it.");
+        return;
+      }
       if (response.status === 502 && result?.error === "DEMO_EMAIL_FAILED") {
         setSaveError(
           "La richiesta è registrata. La notifica non è partita. Puoi riprovare con gli stessi dati senza creare un doppione.",
@@ -254,6 +250,7 @@ export function DemoForm({ initialPlan }: { initialPlan?: string }) {
         return;
       }
 
+      trackPublicEvent("form_submit");
       setSubmittedRequest(submittedSummary);
       setSubmitted(true);
       requestRef.current = null;

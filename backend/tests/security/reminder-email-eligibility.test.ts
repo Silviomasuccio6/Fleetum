@@ -446,6 +446,20 @@ describe("reminder email tenant, license and lifecycle eligibility", () => {
     await assertNoSuccess(foreign);
   });
 
+  it("reports a definitive manual rejection instead of confirming a queued reminder", async () => {
+    const data = await fixture("manual-sender-rejected");
+    const { AppError } = await import("../../src/shared/errors/app-error.js");
+    emailSender.send = async () => { throw new AppError("Mittente non valido", 502, "EMAIL_SENDER_INVALID"); };
+    await assert.rejects(
+      () => withCompanyScope(data.tenant.id, () => useCase().manualEmail(data.tenant.id, data.stoppage.id, data.user.id)),
+      { code: "REMINDER_DELIVERY_FAILED" }
+    );
+    await assertNoSuccess(data, { allowFailureHistory: true });
+    assert.equal(await prisma.reminder.count({ where: {
+      tenantId: data.tenant.id, stoppageId: data.stoppage.id, type: "MANUAL", success: false
+    } }), 1);
+  });
+
   it("keeps legitimate manual success and preserves CLOSED for a manual reminder", async () => {
     const data = await fixture("manual-closed");
     await prisma.stoppage.update({ where: { id: data.stoppage.id }, data: { status: "CLOSED", closedAt: data.now } });
@@ -605,6 +619,97 @@ describe("reminder email tenant, license and lifecycle eligibility", () => {
     assert.equal((await prisma.emailQueue.findUniqueOrThrow({ where: { id: row.id } })).status, "SENT");
     assert.equal(await prisma.reminder.count({ where: { stoppageId: data.stoppage.id, success: true } }), 1);
     assert.equal((await prisma.stoppage.findUniqueOrThrow({ where: { id: data.stoppage.id } })).totalRemindersSent, 1);
+  });
+
+  it("only scrubs failed automatic history after its own explicit term, preserving success and manual records", async () => {
+    const { env } = await import("../../src/shared/config/env.js");
+    const { PrivacyComplianceService } = await import("../../src/application/services/privacy-compliance-service.js");
+    const service = new PrivacyComplianceService();
+    const previous = env.PRIVACY_RETENTION_FAILED_REMINDER_DAYS;
+    const data = await fixture("isolated-history");
+    const run = () => service.runGlobalRetention({
+      confirmation: "RUN_GLOBAL_RETENTION", target: "failedReminders", limit: 1
+    });
+    try {
+      env.PRIVACY_RETENTION_FAILED_REMINDER_DAYS = undefined;
+      await assert.rejects(run, { code: "INVALID_RETENTION_POLICY" });
+      env.PRIVACY_RETENTION_FAILED_REMINDER_DAYS = 40;
+      assert.equal((await service.previewGlobalRetention()).candidates.failedReminders, 0);
+      const old = new Date(Date.now() - 50 * dayMs);
+      for (const [type, success, sentAt] of [
+        ["ESCALATION", false, old], ["AUTOMATIC", true, old], ["MANUAL", false, old],
+        ["AUTOMATIC", false, data.now], ["AUTOMATIC_RETRY", false, old]
+      ] as const) {
+        await prisma.reminder.create({data:{
+          tenantId: data.tenant.id, stoppageId: data.stoppage.id, type, success, sentAt, channel: "EMAIL",
+          recipient: "qa@example.invalid", body: "Synthetic body", subject: "QA", errorMessage: success ? null : "QA"
+        }});
+      }
+      const first = await run();
+      assert.equal(first.purged.failedReminders, 1);
+      assert.equal(first.more, true);
+      assert.equal((await run()).purged.failedReminders, 1);
+      assert.equal((await run()).purged.failedReminders, 0);
+      const history = await prisma.reminder.findMany({ where: { tenantId: data.tenant.id } });
+      assert.equal(history.length, 5);
+      for (const r of history) {
+        if (r.success || r.type === "MANUAL" || r.sentAt > old) assert.equal(r.body, "Synthetic body");
+        else assert.deepEqual([r.body,r.recipient,r.subject,r.errorMessage], ["[redacted]","[redacted]",null,null]);
+      }
+    } finally { env.PRIVACY_RETENTION_FAILED_REMINDER_DAYS = previous; }
+  });
+
+  it("holds exhausted jobs across automatic cycles and resumes only after an authorized success", async () => {
+    const data = await fixture("auto-exhaustion");
+    let calls = 0;
+    emailSender.send = async () => { calls++; throw new Error("temporary provider failure"); };
+    await useCase().automaticRun(data.now);
+    const row = await prisma.emailQueue.findFirstOrThrow({ where: { tenantId: data.tenant.id } });
+    for (let i = 1; i < row.maxAttempts; i++) {
+      await prisma.emailQueue.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(0) } });
+      await queue.processPending(new Date(), { ids: [row.id] });
+    }
+    assert.equal((await prisma.emailQueue.findUniqueOrThrow({ where: { id: row.id } })).status, "FAILED");
+    await Promise.all([useCase().automaticRun(), useCase().automaticRun()]);
+    assert.equal(calls, row.maxAttempts);
+    assert.equal(await prisma.emailQueue.count({ where: { tenantId: data.tenant.id } }), 1);
+    emailSender.send = async () => ({ provider: "resend", id: "synthetic-fixed" });
+    const manual = await withCompanyScope(data.tenant.id, () =>
+      useCase().manualEmail(data.tenant.id, data.stoppage.id, data.user.id));
+    assert.equal(manual.success, true);
+    assert.equal((await useCase().automaticRun()).queued, 0);
+    // Move the closed cycle into the past without changing the dispatch clock.
+    await prisma.emailQueue.update({ where: { id: row.id }, data: { createdAt: new Date(Date.now() - 3 * dayMs) } });
+    await prisma.stoppage.update({ where: { id: data.stoppage.id }, data: { lastReminderSentAt: new Date(Date.now() - 2 * dayMs) } });
+    assert.equal((await useCase().automaticRun()).queued, 1);
+  });
+
+  it("stops a permanent sender rejection on the first attempt and does not recreate it", async () => {
+    const data = await fixture("sender-rejected");
+    const { AppError } = await import("../../src/shared/errors/app-error.js");
+    let calls = 0;
+    emailSender.send = async () => { calls++; throw new AppError("Mittente non valido", 502, "EMAIL_SENDER_INVALID"); };
+    await useCase().automaticRun();
+    const row = await prisma.emailQueue.findFirstOrThrow({ where: { tenantId: data.tenant.id } });
+    assert.equal(row.status, "FAILED");
+    assert.equal(row.attempts, 1);
+    assert.equal((await useCase().automaticRun()).queued, 0);
+    assert.equal(calls, 1);
+    await assertNoSuccess(data, { allowFailureHistory: true });
+  });
+
+  it("keeps historical automatic retries paused after redaction without blocking a second tenant", async () => {
+    const data = await fixture("legacy-exhausted");
+    const other = await fixture("legacy-other");
+    const row = await enqueueRetry(data);
+    await prisma.emailQueue.update({ where: { id: row.id }, data: {
+      status: "FAILED", attempts: row.maxAttempts, recipient: "[redacted]", payloadPurgedAt: new Date()
+    } });
+    const sent: string[] = [];
+    emailSender.send = async input => { sent.push(String(input.to)); return { provider: "resend", id: "synthetic-ok" }; };
+    await useCase().automaticRun();
+    assert.deepEqual(sent, [other.workshop.email]);
+    assert.equal(await prisma.emailQueue.count({ where: { tenantId: data.tenant.id } }), 1);
   });
 
   it("queues an automatic provider failure and retries with one successful reminder registration", async () => {

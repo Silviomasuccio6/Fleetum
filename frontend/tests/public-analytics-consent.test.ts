@@ -45,7 +45,11 @@ test("app preference controls network and storage across refusal, revocation, su
   };
   localStorage.setItem("fleetum-language","en");
   primary.sessionStorage.setItem("synthetic-login", "keep");
-  for (const raw of ["{", "null", JSON.stringify({necessary:true, analytics:true, marketing:false})]) {
+  const expired = (days: number) => JSON.stringify({
+    necessary: true, analytics: true, marketing: false, version: COOKIE_CONSENT_VERSION,
+    acceptedAt: new Date(Date.now() - days * 86_400_000).toISOString()
+  });
+  for (const raw of ["{", "null", expired(181), expired(-1), JSON.stringify({necessary:true, analytics:true, marketing:false})]) {
     localStorage.setItem(COOKIE_CONSENT_STORAGE_KEY, raw);
     localStorage.setItem(visitorKey, "obsolete-identifier");
     primary.sessionStorage.setItem(attributionKey, "obsolete-attribution");

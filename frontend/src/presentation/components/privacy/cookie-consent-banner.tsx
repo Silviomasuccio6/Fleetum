@@ -8,6 +8,9 @@ import { statisticsEnabled } from "../../../infrastructure/privacy/statistics-co
 import { useFleetumLanguage } from "../../i18n/fleetum-language";
 import { getPublicHomeHref } from "../../routes/public-home";
 
+// No browser focus or animation is needed while prerendering the public routes.
+const useBrowserLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
 const messages = {
   it: {
     title: "Preferenze cookie Fleetum", heading: "Cookie e statistiche",
@@ -65,7 +68,7 @@ export const CookieConsentBanner = () => {
     setReady(true);
   }), []);
 
-  useLayoutEffect(() => {
+  useBrowserLayoutEffect(() => {
     if (expanded) closeButton.current?.focus({ preventScroll: true });
     else if (restoreFocus.current) {
       (trigger.current ?? firstOption.current)?.focus({ preventScroll: true });
@@ -73,7 +76,7 @@ export const CookieConsentBanner = () => {
     }
   }, [expanded, saved]);
 
-  useLayoutEffect(() => {
+  useBrowserLayoutEffect(() => {
     if (!departing || !panel.current || !trigger.current) return;
     const source = panel.current;
     source.inert = true;

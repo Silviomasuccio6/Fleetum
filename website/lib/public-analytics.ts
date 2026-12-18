@@ -14,6 +14,7 @@ export type FleetumEventName =
   | "pricing_view"
   | "plan_select"
   | "roi_calculated"
+  | "form_submit"
   | "form_start"
   | "form_step_complete";
 
@@ -23,6 +24,7 @@ type EventMetadata = Record<string, MetadataValue>;
 type PublicAnalyticsEventType =
   | "PAGE_VIEW"
   | "CTA_CLICK"
+  | "DEMO_FORM_SUBMIT"
   | "DEMO_FORM_VIEW"
   | "PRICING_VIEW";
 
@@ -34,6 +36,7 @@ function backendEventType(
 ): PublicAnalyticsEventType {
   if (eventName === "page_view") return "PAGE_VIEW";
   if (eventName === "pricing_view") return "PRICING_VIEW";
+  if (eventName === "form_submit") return "DEMO_FORM_SUBMIT";
   if (eventName === "form_start") return "DEMO_FORM_VIEW";
   return "CTA_CLICK";
 }
@@ -54,7 +57,10 @@ function sendPublicEvent(
   const context = getConsentedPublicAnalyticsContext();
   if (!context) return;
 
-  const payload = {
+  const payload = eventName === "form_submit" ? {
+    eventType: "DEMO_FORM_SUBMIT", path: "/demo",
+    consentAnalytics: true, consentVersion: context.consentVersion,
+  } : {
     eventType: backendEventType(eventName),
     path: window.location.pathname,
     ...context,

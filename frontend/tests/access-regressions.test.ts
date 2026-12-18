@@ -61,10 +61,24 @@ test('signup sends the displayed account notice edition only on final acknowledg
  h.render();
  const submitting = h.functions.onSubmit(submit());
  assert.equal(h.pending.length, 1);
- assert.equal(h.pending[0].args[0].privacyAccepted, true);
- assert.equal(h.pending[0].args[0].privacyNoticeVersion, '2026-12-13');
+ assert.equal(h.pending[0].args[0].privacyAccepted.acknowledged, true);
+ assert.equal(h.pending[0].args[0].privacyAccepted.version, '2026-12-18');
+ assert.equal(h.pending[0].args[0].privacyNoticeVersion, undefined);
  h.pending[0].reject(Error('Synthetic unavailable'));
  await submitting;
+});
+test('a different server edition cannot confirm signup or create a session in the form', async () => {
+ const h = harness('signup');
+ readySignup(h);
+ const submission = h.functions.onSubmit(submit());
+ h.pending[0].reject(Object.assign(Error('Invalid input'), {
+   status: 422, details: {fieldErrors: {privacyAccepted: ['Invalid type']}}
+ }));
+ await submission;
+ h.render();
+ assert.match(h.functions.error, /account non è stato creato/);
+ assert.equal(h.sessions.length, 0);
+ assert.equal(h.destinations.length, 0);
 });
 test('signup creation is locked synchronously across duplicate submits',async()=>{const h=harness('signup');readySignup(h);const a=h.functions.onSubmit(submit()),b=h.functions.onSubmit(submit());assert.equal(h.pending.length,1);h.pending[0].reject(Error('Synthetic unavailable'));await a;await b});
 
@@ -121,4 +135,11 @@ test("login, signup and recovery headers return to the public home", async () =>
     else Reflect.deleteProperty(globalThis, "localStorage");
     styles.deregister();
   }
+});
+
+test("signup labels the optional company document and explains the upload timing", () => {
+  const page = readFileSync(new URL("../src/presentation/pages/auth/signup-page.tsx", import.meta.url), "utf8");
+  assert.match(page, /htmlFor="signup-chamber-doc">Visura camerale \(facoltativa\)/);
+  assert.match(page, /id="signup-chamber-doc"\s+aria-describedby="signup-chamber-help"/);
+  assert.match(page, /id="signup-chamber-help"[^>]*>\s*[^<]+dopo la creazione dell’account/);
 });

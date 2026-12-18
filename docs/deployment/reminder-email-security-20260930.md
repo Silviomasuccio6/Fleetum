@@ -1,6 +1,15 @@
 # Reminder email — controllo tenant, licenza e concorrenza
 
-## Perimetro e comportamento
+## Ciclo dei solleciti nel candidato del 18 dicembre 2026
+
+- Una configurazione mittente malformata è respinta prima della chiamata esterna. Un rifiuto esplicito del campo del mittente interrompe i tentativi del sollecito. Gli errori transitori conservano i tentativi con attesa progressiva e la stessa chiave di invio.
+- Un sollecito automatico esaurito o respinto per mittente non valido sospende la produzione per il relativo fermo nella stessa azienda. Sono inclusi i vecchi comandi `AUTOMATIC_RETRY` esauriti. Non vengono ritentati i messaggi falliti. Il controllo è presente anche al momento della consegna dei comandi automatici in attesa. Una ricevuta già ottenuta viene finalizzata senza ulteriore invio.
+- La quantità `held` nel riepilogo del produttore segnala fermi altrimenti idonei che richiedono intervento. Verificare prima configurazione, destinatario, stato del fermo e permessi. Se il fermo è concluso, seguire la normale chiusura. Se è reale e ancora aperto, dopo aver risolto il problema, un operatore autorizzato può emettere un **nuovo sollecito manuale**. Solo una consegna registrata con successo successiva al comando fallito ripristina il normale intervallo. Una prova in produzione può scrivere a un’officina reale. Per le dimostrazioni usare solo il laboratorio.
+- Un invio manuale con errore definitivo restituisce un errore all’operatore. Un blocco per autorizzazione mantiene il proprio esito. Lo storico delle operazioni multiple distingue la presa in carico dal successo. Un successo del servizio email conferma l’accettazione, senza provare la ricezione in casella.
+- Coda e storico dei tentativi sono copie separate. La [procedura di conservazione](../privacy/data-retention-deletion-policy.md) mantiene l’indicazione di sospensione nella coda oscurata. L’aggiornamento tecnico della riga non avvia un nuovo ciclo. Le operazioni manuali restano soggette ai controlli attuali.
+- In caso di regressione sospendere la produzione automatica prima di un eventuale ritorno alla versione precedente. Verificare i comandi ancora in attesa e le ricevute. Non azzerare i tentativi e non riaccodare lo storico. Il codice precedente può ricreare nuovi comandi dopo un errore definitivo.
+
+## Perimetro e comportamento della revisione storica
 
 Checkout isolato `Fleetum-fix-scheduled-report-cursor`, branch `codex/fix-reminder-email-security`, base `e30e972fa70e2aea06424188e65a9175580cae04`. Sono protetti i produttori email manuale/bulk e automatico e il worker `REMINDER_EMAIL`, compresi `MANUAL_RETRY`/`AUTOMATIC_RETRY` preesistenti. Non ci sono nuovi vincoli commerciali: tutti i piani con licenza `ACTIVE` o `TRIAL` non scaduta restano idonei, tramite la stessa `LicensePolicyService` e il fallback audit legacy. Il catalogo non attribuisce i reminder esistenti alla feature Enterprise `automations_advanced`.
 

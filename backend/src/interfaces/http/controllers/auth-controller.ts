@@ -51,8 +51,10 @@ export class AuthController {
   ) {}
 
   signup = async (req: Request, res: Response) => {
-    const input = signupSchema.parse(req.body);
-    const result = await this.signupUseCase.execute(input);
+    const { privacyAccepted, ...input } = signupSchema.parse(req.body);
+    const result = await this.signupUseCase.execute(typeof privacyAccepted === "object"
+      ? { ...input, privacyNoticeVersion: privacyAccepted.version, privacyAccepted: privacyAccepted.acknowledged }
+      : { ...input, privacyAccepted });
     const session = await this.authSessionService.createSession({
       userId: result.user.id,
       tenantId: result.tenantId,

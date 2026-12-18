@@ -28,7 +28,6 @@ import { InvoiceService } from "../../../application/services/invoice-service.js
 import { LicensePolicyService } from "../../../application/services/license-policy-service.js";
 import { NotificationsService } from "../../../application/services/notifications-service.js";
 import { PrivacyComplianceService } from "../../../application/services/privacy-compliance-service.js";
-import { buildConsentedDemoAnalyticsEvent } from "../../../application/services/public-demo-analytics-service.js";
 import { PrivacyNoticeService } from "../../../application/services/privacy-notice-service.js";
 import { RentalPaymentService } from "../../../application/services/rental-payment-service.js";
 import { SocialOAuthService } from "../../../application/services/social-oauth-service.js";
@@ -213,6 +212,18 @@ apiRouter.post("/public/analytics/event", publicAnalyticsRateLimit, asyncHandler
     return;
   }
 
+  // Count successful demo submissions independently of the visitor and lead.
+  // Older clients may still send identifiers and form metadata here.
+  if (input.eventType === "DEMO_FORM_SUBMIT") {
+    await prisma.websiteEvent.create({
+      data: {
+        eventType: input.eventType, path: "/demo", consentAnalytics: true,
+        metadata: { consentVersion: input.consentVersion! }
+      }
+    });
+    res.status(202).json({ ok: true, stored: true });
+    return;
+  }
   const userAgent = req.headers["user-agent"] ?? "";
   const metadata = { ...input.metadata };
   delete metadata.consentVersion;
@@ -272,11 +283,23 @@ function demoContactHash(contact: DemoContactDetails) {
   ])).digest("hex");
 }
 
+// Match the deployed parser's field order on identical retries after rollback.
+// The contact comparison below still allows a preference change on this release.
+// Tracking fields never join the contact digest.
+function demoReplayHash(input: ReturnType<typeof publicDemoRequestSchema.parse>) {
+  const { companyName, fullName, email, phone, fleetSize, message, source, consentAnalytics, websiteUrl } = input;
+  const previousShape = {
+    companyName, fullName, email, phone, fleetSize, message, source,
+    consentAnalytics, websiteUrl
+  };
+  return crypto.createHash("sha256").update(JSON.stringify(previousShape)).digest("hex");
+}
+
 export const handlePublicDemoRequest = async (req: Request, res: Response) => {
   const input = publicDemoRequestSchema.parse(req.body);
   const idempotencyKey = publicDemoIdempotencyKey(req);
   const lockKey = `fleetum:public-demo:${idempotencyKey}`;
-  const requestHash = demoContactHash(input);
+  const requestHash = demoReplayHash(input);
   const recipient = demoLeadRecipient();
   const enqueued = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw<Array<{ locked: string }>>`
@@ -284,9 +307,8 @@ export const handlePublicDemoRequest = async (req: Request, res: Response) => {
     `;
     const priorLead = await tx.demoLead.findUnique({ where: { idempotencyKey } });
     if (priorLead) {
-      // Existing leads from earlier releases have a hash of the whole request.
       if (priorLead.requestHash !== requestHash &&
-          (!priorLead.requestHash || demoContactHash(priorLead) !== requestHash)) {
+          (!priorLead.requestHash || demoContactHash(priorLead) !== demoContactHash(input))) {
         throw new AppError(
           "La chiave di idempotenza e' gia' associata a una richiesta demo diversa.",
           409,
@@ -322,16 +344,6 @@ export const handlePublicDemoRequest = async (req: Request, res: Response) => {
         fleetSize: input.fleetSize,
         message: input.message,
         source: input.source,
-        ...(input.consentAnalytics ? {
-          referrer: input.referrer,
-          utmSource: input.utmSource,
-          utmMedium: input.utmMedium,
-          utmCampaign: input.utmCampaign,
-          utmContent: input.utmContent,
-          utmTerm: input.utmTerm,
-          visitorId: input.visitorId ? privacyHash(input.visitorId) : undefined,
-          sessionId: input.sessionId ? privacyHash(input.sessionId) : undefined
-        } : {}),
         idempotencyKey,
         requestHash
       }
@@ -392,34 +404,6 @@ export const handlePublicDemoRequest = async (req: Request, res: Response) => {
       502,
       "DEMO_EMAIL_FAILED"
     );
-  }
-
-  const analyticsEvent = buildConsentedDemoAnalyticsEvent({
-    input,
-    previousVisit: replayed ? {
-      // Only current-format leads store identifiers exclusively after opt-in.
-      visitorId: lead.requestHash === requestHash ? lead.visitorId : null,
-      sessionId: lead.sessionId
-    } : undefined,
-    leadId: lead.id,
-    ip: req.ip,
-    userAgent: String(req.headers["user-agent"] ?? "")
-  });
-  if (analyticsEvent) {
-    await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw<Array<{ locked: string }>>`
-        SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))::text AS locked
-      `;
-      // Older releases assigned a generated ID, so deduplicate by the lead reference.
-      const existing = await tx.websiteEvent.findFirst({
-        where: {
-          eventType: "DEMO_FORM_SUBMIT",
-          metadata: { path: ["leadId"], equals: lead.id }
-        },
-        select: { id: true }
-      });
-      if (!existing) await tx.websiteEvent.create({ data: analyticsEvent });
-    });
   }
 
   const emailMeta = (processed.meta ?? {}) as Record<string, unknown>;
