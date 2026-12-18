@@ -38,7 +38,7 @@ COPY packages/commercial-plan-catalog packages/commercial-plan-catalog
 
 RUN npm run build -w frontend && npm run build -w website
 
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS caddy-build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS caddy-build
 WORKDIR /src
 COPY deploy/caddy/runtime/ ./
 ARG TARGETOS
@@ -53,7 +53,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS caddy-runtime
 
-RUN apk upgrade --no-cache busybox busybox-binsh ssl_client libcrypto3 libssl3
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client libcrypto3 libssl3 zlib
 
 COPY --from=caddy-build /out/caddy /usr/bin/caddy
 RUN setcap cap_net_bind_service=+ep /usr/bin/caddy
