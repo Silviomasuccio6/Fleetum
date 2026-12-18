@@ -1,3 +1,4 @@
+import { COOKIE_CONSENT_VERSION, currentAnalyticsGrant } from "../../../../website/lib/consent-period";
 import { statisticsEnabled } from "./statistics-config";
 
 export type CookieConsent = {
@@ -8,7 +9,7 @@ export type CookieConsent = {
   acceptedAt: string;
 };
 
-export const COOKIE_CONSENT_VERSION = "2026-12-13";
+export { COOKIE_CONSENT_VERSION };
 export const COOKIE_CONSENT_STORAGE_KEY = "fleetum_cookie_consent_v1";
 export const COOKIE_CONSENT_EVENT = "fleetum-cookie-consent";
 export const visitorKey = "fleetum_public_visitor";
@@ -37,7 +38,7 @@ export const readCookieConsent = (): CookieConsent | null => {
     // Keep an earlier refusal. An old or unrecognized choice cannot enable statistics.
     return {
       necessary: true, marketing: false, acceptedAt: value.acceptedAt, version: value.version,
-      analytics: value.version === COOKIE_CONSENT_VERSION && value.analytics && value.marketing === false
+      analytics: value.version === COOKIE_CONSENT_VERSION && value.analytics && value.marketing === false && currentAnalyticsGrant(value.acceptedAt)
     };
   } catch {
     return null;

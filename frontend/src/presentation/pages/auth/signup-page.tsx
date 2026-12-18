@@ -1,5 +1,5 @@
 import { type CSSProperties, type ReactNode, FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { AtSign, Briefcase, Building2, FileText, Globe, Hash, Lock, Mail, Map, MapPin, Palette, Phone, Scale, Star, User } from "lucide-react";
+import { AtSign, Briefcase, Building2, Globe, Hash, Lock, Mail, Map, MapPin, Palette, Phone, Scale, Star, User } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuthStore } from "../../../application/stores/auth-store";
 import { authUseCases } from "../../../application/usecases/auth-usecases";
@@ -24,7 +24,7 @@ import { getAccessDestination, getActivationPath, getCompanyOnboardingPath } fro
 
 const trackSignupEvent = (...args: Parameters<typeof trackPublicEvent>) => { try { trackPublicEvent(...args); } catch { /* Analytics must not interrupt account creation. */ } };
 
-const SIGNUP_PRIVACY_VERSION = "2026-12-13";
+const SIGNUP_PRIVACY_VERSION = "2026-12-17";
 
 const SIGNUP_STEPS = [
   {
@@ -301,8 +301,8 @@ export const SignupPage = () => {
         password: form.password,
         phone: optionalText(form.adminPhone),
         adminRole: optionalText(form.adminRole),
-        privacyAccepted,
-        privacyNoticeVersion: SIGNUP_PRIVACY_VERSION,
+        // Keep the edition and the acknowledgement inseparable, even during rollback.
+        privacyAccepted: { acknowledged: privacyAccepted, version: SIGNUP_PRIVACY_VERSION },
         company: {
           legalName: tenantName,
           tradeName: tenantName,
@@ -345,7 +345,11 @@ export const SignupPage = () => {
       setCurrentStep(SIGNUP_STEPS.length - 1);
       if (alive.current) navigate(getActivationPath(location.search), { replace: true });
     } catch (err) {
-      if (alive.current) setError((err as Error).message);
+      const problem = err as Error & { status?: number; details?: { fieldErrors?: Record<string, unknown> } };
+      const fields = problem.details?.fieldErrors;
+      if (alive.current) setError(problem.status === 422 && (fields?.privacyAccepted || fields?.privacyNoticeVersion)
+        ? "La versione dell’informativa è cambiata. L’account non è stato creato. Ricarica la pagina e rileggi l’informativa prima di riprovare."
+        : problem.message);
     } finally {
       lock.current = false; if (alive.current) setLoading(false);
     }
@@ -730,19 +734,19 @@ export const SignupPage = () => {
                       </p>
                     </div>
                     <div className="md:col-span-2 rounded-2xl border border-slate-200/70 bg-white/65 p-3">
-                      <label className="premium-login-field-label" htmlFor="signup-chamber-doc">Visura camerale per verifica aziendale</label>
+                      <label className="premium-login-field-label" htmlFor="signup-chamber-doc">Visura camerale (facoltativa)</label>
                       <div className="premium-login-field mt-1">
-                        <FieldIcon><FileText /></FieldIcon>
                         <input
                           id="signup-chamber-doc"
+                          aria-describedby="signup-chamber-help"
                           name="chamberOfCommerceFile"
                           type="file"
                           accept="application/pdf,image/jpeg,image/png"
                           onChange={(event) => setForm((current) => ({ ...current, chamberOfCommerceFile: event.target.files?.[0] ?? null }))}
                         />
                       </div>
-                      <p className="mt-2 text-[11px] leading-5 text-slate-500">
-                        Opzionale in questa fase: serve a verificare ragione sociale, P.IVA e sede legale. Non dimostra da sola che lo SDI sia attivo.
+                      <p id="signup-chamber-help" className="mt-2 text-xs leading-5 text-slate-600">
+                        Serve a verificare ragione sociale, partita IVA e sede legale. Puoi registrarti senza allegarla. Se la scegli, sarà inviata dopo la creazione dell’account. La visura da sola non conferma che il codice SDI sia attivo.
                       </p>
                       {form.chamberOfCommerceFile ? (
                         <p className="mt-1 text-xs font-semibold text-slate-700">

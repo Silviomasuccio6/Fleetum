@@ -66,13 +66,14 @@ test("global retention preview reports only aggregate candidates and configurabl
   });
   assert.deepEqual(result.candidates, {
     websiteEvents: 11,
-    demoLeads: 7,
+    demoLeads: 0,
     emailQueuePayloads: 5
   });
+  assert.equal(result.manualReview.demoLeadsByCreationDate, 7);
   assert.equal(JSON.stringify(result).includes("example.com"), false);
 });
 
-test("global retention deletes expired public records and purges terminal email payloads", async () => {
+test("global retention never deletes demo leads and purges only eligible events and terminal emails", async () => {
   (prisma.websiteEvent as any).count = async () => 2;
   (prisma.demoLead as any).count = async () => 1;
   (prisma.emailQueue as any).count = async () => 1;
@@ -95,7 +96,7 @@ test("global retention deletes expired public records and purges terminal email 
   const emailUpdates: any[] = [];
   (prisma as any).$transaction = async (callback: any) => callback({
     websiteEvent: { deleteMany: async () => ({ count: 2 }) },
-    demoLead: { deleteMany: async () => ({ count: 1 }) },
+    demoLead: { deleteMany: async () => assert.fail("Demo leads require individual review") },
     emailQueue: {
       updateMany: async (input: any) => {
         emailUpdates.push(input);
@@ -112,10 +113,13 @@ test("global retention deletes expired public records and purges terminal email 
   });
 
   assert.equal(result.executed, true);
-  assert.deepEqual(result.deleted, { websiteEvents: 2, demoLeads: 1 });
+  assert.deepEqual(result.deleted, { websiteEvents: 2, demoLeads: 0 });
   assert.deepEqual(result.purged, { emailQueuePayloads: 1 });
   assert.equal(emailUpdates.length, 1);
-  assert.deepEqual(emailUpdates[0].where, { id: "email_1", payloadPurgedAt: null });
+  assert.deepEqual(emailUpdates[0].where, {
+    id: "email_1", payloadPurgedAt: null, status: { in: ["SENT", "FAILED"] },
+    processingToken: null, updatedAt: { lt: new Date(result.cutoffs.emailQueuePayloadCutoff) }
+  });
   assert.equal(emailUpdates[0].data.recipient, "[redacted]");
   assert.equal(emailUpdates[0].data.subject, "[redacted]");
   assert.equal(emailUpdates[0].data.body, "[redacted]");

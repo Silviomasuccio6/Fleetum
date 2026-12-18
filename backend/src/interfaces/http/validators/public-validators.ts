@@ -18,7 +18,19 @@ const optionalCleanText = (max: number) =>
 
 const emptyToUndefined = (value: unknown) => (typeof value === "string" && value.trim() === "" ? undefined : value);
 
-const analyticsConsentVersion = z.literal("2026-12-13").optional();
+const currentConsentVersion = "2026-12-17";
+const analyticsConsentVersion = z.enum(["2026-12-13", "2026-12-14", "2026-12-16", currentConsentVersion]).optional();
+
+// Only the current, affirmative choice permits an analytics event.
+function enforceConsent<T extends { consentAnalytics: boolean; consentVersion?: string }>(input: T): T {
+  if (input.consentAnalytics && input.consentVersion === currentConsentVersion) return input;
+  const result = { ...input, consentAnalytics: false };
+  for (const key of ["visitorId", "sessionId", "referrer", "utmSource", "utmMedium",
+    "utmCampaign", "utmContent", "utmTerm", "consentVersion"]) {
+    Reflect.deleteProperty(result, key);
+  }
+  return result;
+}
 
 const trackingIdSchema = z.preprocess(
   emptyToUndefined,
@@ -53,16 +65,9 @@ export const publicDemoRequestSchema = z.object({
     z.string().trim().max(1200).optional().transform((value) => value?.replace(/[<>]/g, "").trim())
   ),
   source: z.string().trim().max(80).optional().default("fleetum.it"),
-  referrer: z.preprocess(emptyToUndefined, z.string().trim().max(500).optional()),
-  utmSource: z.preprocess(emptyToUndefined, z.string().trim().max(120).optional()),
-  utmMedium: z.preprocess(emptyToUndefined, z.string().trim().max(120).optional()),
-  utmCampaign: z.preprocess(emptyToUndefined, z.string().trim().max(160).optional()),
-  utmContent: z.preprocess(emptyToUndefined, z.string().trim().max(160).optional()),
-  utmTerm: z.preprocess(emptyToUndefined, z.string().trim().max(160).optional()),
-  visitorId: trackingIdSchema,
-  sessionId: trackingIdSchema,
-  consentAnalytics: z.boolean().default(false),
-  consentVersion: analyticsConsentVersion,
+  // Strip all optional attribution from old tabs, even on an earlier opt-in.
+  // Keep the false flag for compatibility with the deployed replay digest.
+  consentAnalytics: z.boolean().default(false).transform(() => false as const),
   websiteUrl: z.string().trim().max(0).optional()
 });
 
@@ -97,6 +102,6 @@ export const publicAnalyticsEventSchema = z.object({
   consentAnalytics: z.boolean().default(false),
   consentVersion: analyticsConsentVersion,
   metadata: analyticsMetadataSchema
-});
+}).transform(enforceConsent);
 
 export type PublicAnalyticsEventInput = z.infer<typeof publicAnalyticsEventSchema>;

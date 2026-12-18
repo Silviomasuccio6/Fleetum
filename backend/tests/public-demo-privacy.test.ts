@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { privacyHash } from "../src/shared/utils/privacy-hash.js";
-import { buildConsentedDemoAnalyticsEvent } from "../src/application/services/public-demo-analytics-service.js";
 import { prisma } from "../src/infrastructure/database/prisma/client.js";
 import type { QueueEmailInput } from "../src/infrastructure/email/email-queue-service.js";
 import { emailQueueCronService, handlePublicDemoRequest } from "../src/interfaces/http/routes/index.js";
@@ -17,52 +15,18 @@ const baseRequest = {
   sessionId: "session-12345678"
 };
 
-test("demo remains operational without creating an analytics event when consent is absent", () => {
-  const input = publicDemoRequestSchema.parse(baseRequest);
-  const event = buildConsentedDemoAnalyticsEvent({
-    input,
-    leadId: "lead_1",
-    ip: "203.0.113.9",
-    userAgent: "Synthetic Browser"
+for (const consentVersion of [undefined, "2026-12-13", "2026-12-14", "2026-12-16", "2026-12-17", "unknown"]) {
+  test(`demo excludes visit data for consent version ${consentVersion}`, () => {
+    const input = publicDemoRequestSchema.parse({
+      ...baseRequest, consentAnalytics: true, consentVersion, utmSource: "example",
+      utmCampaign: "test", utmTerm: "contact", utmMedium: "ad", utmContent: "offer"
+    });
+    assert.equal(input.email, baseRequest.email);
+    assert.equal(input.consentAnalytics, false);
+    for (const key of ["visitorId", "sessionId", "referrer", "utmSource", "utmCampaign",
+      "utmTerm", "utmMedium", "utmContent", "consentVersion"]) assert.ok(!(key in input));
   });
-
-  assert.equal(input.consentAnalytics, false);
-  assert.equal(event, null);
-});
-
-test("demo analytics event is built only from explicit consent and carries its policy version", () => {
-  const input = publicDemoRequestSchema.parse({ ...baseRequest, consentAnalytics: true, consentVersion: "2026-12-13" });
-  const event = buildConsentedDemoAnalyticsEvent({
-    input,
-    leadId: "lead_1",
-    ip: "203.0.113.9",
-    userAgent: "Synthetic Browser"
-  });
-
-  assert.ok(event);
-  assert.equal(event.consentAnalytics, true);
-  assert.equal(event.eventType, "DEMO_FORM_SUBMIT");
-  assert.equal((event.metadata as Record<string, unknown>).leadId, "lead_1");
-  assert.equal((event.metadata as Record<string, unknown>).consentVersion, "2026-12-13");
-  assert.notEqual(event.ipHash, "203.0.113.9");
-  assert.notEqual(event.userAgentHash, "Synthetic Browser");
-});
-
-test("a later opt-in cannot retroactively associate a previous request on retry", () => {
-  const input = publicDemoRequestSchema.parse({ ...baseRequest, consentAnalytics: true });
-  const retry = (visitorId: string | null, sessionId: string | null) =>
-    buildConsentedDemoAnalyticsEvent({ input, leadId: "lead_retry", previousVisit: { visitorId, sessionId } });
-  assert.equal(retry(null, null), null);
-  assert.equal(retry(privacyHash("earlier-visit")!, privacyHash(input.sessionId)!), null);
-  assert.equal(retry(privacyHash(input.visitorId)!, privacyHash("earlier-session")!), null);
-  assert.ok(retry(privacyHash(input.visitorId)!, privacyHash(input.sessionId)!));
-});
-
-test("previous clients retain the original consent version", () => {
-  const input = publicDemoRequestSchema.parse({ ...baseRequest, consentAnalytics: true });
-  const event = buildConsentedDemoAnalyticsEvent({ input, leadId: "lead_legacy" });
-  assert.equal((event?.metadata as Record<string, unknown>).consentVersion, "cookie-preferences-v1");
-});
+}
 
 test("demo accepts an email that is already leased and still pending", async () => {
   const originalTransaction = prisma.$transaction;

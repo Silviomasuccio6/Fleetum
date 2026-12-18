@@ -170,6 +170,7 @@ export class PrivacyComplianceService {
       prisma.emailQueue.count({
         where: {
           status: { in: ["SENT", "FAILED"] },
+          processingToken: null,
           payloadPurgedAt: null,
           updatedAt: { lt: cutoffs.emailQueuePayloadCutoff }
         }
@@ -185,7 +186,9 @@ export class PrivacyComplianceService {
         demoLeadCutoff: cutoffs.demoLeadCutoff.toISOString(),
         emailQueuePayloadCutoff: cutoffs.emailQueuePayloadCutoff.toISOString()
       },
-      candidates: { websiteEvents, demoLeads, emailQueuePayloads }
+      // A creation date alone cannot establish closure or lack of recent activity.
+      manualReview: { demoLeadsByCreationDate: demoLeads },
+      candidates: { websiteEvents, demoLeads: 0, emailQueuePayloads }
     };
   }
 
@@ -205,7 +208,6 @@ export class PrivacyComplianceService {
 
     const preview = await this.previewGlobalRetention(input);
     const websiteEventCutoff = new Date(preview.cutoffs.websiteEventCutoff);
-    const demoLeadCutoff = new Date(preview.cutoffs.demoLeadCutoff);
     const emailQueuePayloadCutoff = new Date(preview.cutoffs.emailQueuePayloadCutoff);
     const purgedAt = new Date();
 
@@ -213,10 +215,8 @@ export class PrivacyComplianceService {
       const websiteEvents = await tx.websiteEvent.deleteMany({
         where: { createdAt: { lt: websiteEventCutoff } }
       });
-      const demoLeads = await tx.demoLead.deleteMany({
-        where: { createdAt: { lt: demoLeadCutoff } }
-      });
-      return { websiteEvents: websiteEvents.count, demoLeads: demoLeads.count };
+      // Only closeReviewedDemo can remove a lead after an individual review.
+      return { websiteEvents: websiteEvents.count, demoLeads: 0 };
     });
 
     let emailQueuePayloads = 0;
@@ -226,6 +226,7 @@ export class PrivacyComplianceService {
       const emailPayloads = await prisma.emailQueue.findMany({
         where: {
           status: { in: ["SENT", "FAILED"] },
+          processingToken: null,
           payloadPurgedAt: null,
           updatedAt: { lt: emailQueuePayloadCutoff }
         },
@@ -239,7 +240,10 @@ export class PrivacyComplianceService {
         let count = 0;
         for (const email of emailPayloads) {
           const updated = await tx.emailQueue.updateMany({
-            where: { id: email.id, payloadPurgedAt: null },
+            where: {
+              id: email.id, payloadPurgedAt: null, processingToken: null,
+              status: { in: ["SENT", "FAILED"] }, updatedAt: { lt: emailQueuePayloadCutoff }
+            },
             data: {
               recipient: "[redacted]",
               subject: "[redacted]",

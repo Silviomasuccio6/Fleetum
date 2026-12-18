@@ -20,11 +20,16 @@ export const signupSchema = z.object({
   email: requiredEmail,
   phone: optionalText(40),
   adminRole: optionalText(80),
-  privacyAccepted: z.boolean().optional().default(false),
+  // A pre-versioning server rejects this object instead of recording the tenant notice.
+  // Existing browser tabs can still submit the earlier boolean shape.
+  privacyAccepted: z.union([
+    z.boolean(),
+    z.object({ acknowledged: z.literal(true), version: z.literal(SIGNUP_PRIVACY_VERSION) }).strict()
+  ]).optional().default(false),
   privacyNoticeVersion: z.literal(SIGNUP_PRIVACY_VERSION).optional(),
   company: signupCompanySchema,
   password: newTenantPasswordSchema
-}).refine(input => !input.privacyNoticeVersion || input.privacyAccepted, {
+}).refine(input => !input.privacyNoticeVersion || input.privacyAccepted === true, {
   message: "Conferma la presa visione dell’informativa indicata.",
   path: ["privacyAccepted"]
 });

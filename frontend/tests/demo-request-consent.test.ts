@@ -31,29 +31,28 @@ const storage = (values: Record<string, string> = {}) => {
 };
 
 const schema = sourceModule(new URL("../../backend/src/interfaces/http/validators/public-validators.ts", import.meta.url), { zod: { z } }).publicDemoRequestSchema;
-const buildEvent = sourceModule(new URL("../../backend/src/application/services/public-demo-analytics-service.ts", import.meta.url), {
-  "../../shared/utils/privacy-hash.js": { privacyHash: (value: unknown) => value ? `synthetic-hash:${value}` : undefined }
-}).buildConsentedDemoAnalyticsEvent;
-
-// Execute the actual form handler and consent helper against the actual API
-// schema/event builder. Browser, transport and hashing are synthetic; no DB or
-// real email is involved, and this does not claim mounted-browser coverage.
+// Execute the real submission handler with a synthetic browser and transport.
 const submitDemo = async (analytics: boolean | undefined, doNotTrack = "0", statisticsEnabled = true, uuidAvailable = true) => {
   const consent = analytics === undefined ? {} : {
-    fleetum_cookie_consent_v1: JSON.stringify({ necessary: true, analytics, marketing: false, version: "2026-12-13", acceptedAt: "2026-12-13T10:00:00Z" })
+    fleetum_cookie_consent_v1: JSON.stringify({ necessary: true, analytics, marketing: false, version: "2026-12-17", acceptedAt: new Date().toISOString() })
   };
   const browser = {
     location: new URL("https://fleetum.example.test/demo?utm_source=synthetic-campaign"),
     localStorage: storage(consent), sessionStorage: storage()
   };
+  const events: Array<Record<string, unknown>> = [];
   const globals = {
     window: browser, document: { referrer: "https://synthetic-referrer.example.test/demo" },
     navigator: { doNotTrack },
     crypto: uuidAvailable ? { randomUUID: () => "synthetic-request-uuid" } : undefined,
-    Blob
+    Blob,
+    fetch: async (_url: string, init: { body: string }) => { events.push(JSON.parse(init.body)); }
   };
   const { createDemoRequestKey } = sourceModule(new URL("../../website/lib/demo-request-key.ts", import.meta.url), {}, globals);
-  const consentModule = sourceModule(new URL("../src/infrastructure/privacy/cookie-consent.ts", import.meta.url), { "./statistics-config": { statisticsEnabled } }, globals);
+  const consentModule = sourceModule(new URL("../src/infrastructure/privacy/cookie-consent.ts", import.meta.url), {
+    "./statistics-config": { statisticsEnabled },
+    "../../../../website/lib/consent-period": sourceModule(new URL("../../website/lib/consent-period.ts", import.meta.url), {})
+  }, globals);
   const analyticsModule = sourceModule(new URL("../src/application/usecases/public-analytics-usecases.ts", import.meta.url), {
     "../../infrastructure/api/api-base-url": { getApiBaseUrl: () => "/api" },
     "../../infrastructure/privacy/cookie-consent": consentModule
@@ -85,7 +84,7 @@ const submitDemo = async (analytics: boolean | undefined, doNotTrack = "0", stat
     ...globals, createDemoRequestKey, FormData: SyntheticFormData, requestRef: { current: null }, apiBaseUrl: "/api",
     getConsentedPublicAnalyticsContext: analyticsModule.getConsentedPublicAnalyticsContext,
     setStatus: (status: string) => statuses.push(status), setError: (error: string) => errors.push(error),
-    trackPublicEvent() {},
+    trackPublicEvent: analyticsModule.trackPublicEvent,
     fetch: async (_url: string, init: { body: string; headers: Record<string, string> }) => {
       request = { body: JSON.parse(init.body), headers: init.headers };
       return { ok: true };
@@ -97,19 +96,18 @@ const submitDemo = async (analytics: boolean | undefined, doNotTrack = "0", stat
   assert.deepEqual(errors, [""]);
   if (uuidAvailable) assert.equal(request.headers["X-Idempotency-Key"], "synthetic-request-uuid");
   else assert.match(request.headers["X-Idempotency-Key"], /^[A-Za-z0-9._:-]{8,128}$/);
-  return request.body;
+  for (const key of ["visitorId", "sessionId", "utmSource", "referrer", "consentVersion"]) {
+    assert.ok(!(key in request.body));
+  }
+  assert.equal(schema.parse(request.body).consentAnalytics, false);
+  return events;
 };
 
-test("the React demo form explicitly preserves consented, lead-associated analytics through the API contract", async () => {
-  const body = await submitDemo(true);
-  const input = schema.parse(body);
-  assert.equal(input.consentAnalytics, true);
-  assert.ok(input.visitorId);
-  assert.ok(input.sessionId);
-  const event = buildEvent({ input, leadId: "synthetic-lead" });
-  assert.equal(event?.eventType, "DEMO_FORM_SUBMIT");
-  assert.equal(event?.metadata.leadId, "synthetic-lead");
-  assert.equal(event?.utmSource, "synthetic-campaign");
+test("a successful demo with consent produces a separate minimal count", async () => {
+  const events = await submitDemo(true);
+  assert.deepEqual(events, [{
+    eventType: "DEMO_FORM_SUBMIT", path: "/demo", consentAnalytics: true, consentVersion: "2026-12-17"
+  }]);
 });
 
 for (const { label, consent, dnt, enabled, uuidAvailable } of [
@@ -120,12 +118,6 @@ for (const { label, consent, dnt, enabled, uuidAvailable } of [
   { label: "Do Not Track", consent: true, dnt: "1" }
 ]) {
   test(`the React demo form sends the contact without analytics with ${label}`, async () => {
-    const body = await submitDemo(consent, dnt, enabled, uuidAvailable);
-    const input = schema.parse(body);
-    assert.equal(input.consentAnalytics, false);
-    assert.equal(input.visitorId, undefined);
-    assert.equal(input.sessionId, undefined);
-    assert.equal(input.utmSource, undefined);
-    assert.equal(buildEvent({ input, leadId: "synthetic-lead" }), null);
+    assert.deepEqual(await submitDemo(consent, dnt, enabled, uuidAvailable), []);
   });
 }

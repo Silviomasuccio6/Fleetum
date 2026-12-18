@@ -1,8 +1,10 @@
+import { publicNotices } from "../../../../../website/lib/public-notices";
+import { getPublicHomeHref } from "../../routes/public-home";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Mail, ShieldCheck } from "lucide-react";
 import { getApiBaseUrl } from "../../../infrastructure/api/api-base-url";
 import { createDemoRequestKey } from "../../../../../website/lib/demo-request-key";
-import { getConsentedPublicAnalyticsContext, trackPublicEvent } from "../../../application/usecases/public-analytics-usecases";
+import { trackPublicEvent } from "../../../application/usecases/public-analytics-usecases";
 import { PublicFooter } from "../../components/public-site/public-footer";
 import { PublicHeader } from "../../components/public-site/public-header";
 import { ResponsiveMedia } from "../../components/public-site/responsive-media";
@@ -13,38 +15,18 @@ type LegalDocument = {
   title: string;
   version: string;
   intro: string;
-  sections: Array<{ title: string; body: string }>;
+  sections: Array<{ title: string; body: string; id?: string }>;
 };
 
 type LegalDocumentType = "privacy" | "cookie" | "terms" | "dpa";
 
-const privacyDocument: LegalDocument = {
-  badge: "Privacy",
-  title: "Informativa privacy Fleetum",
-  version: "2026-05-17",
-  intro:
-    "Questa informativa descrive in modo operativo come Fleetum supporta i clienti SaaS nella gestione di dati, documenti, contratti e processi di flotta. Il testo finale deve essere validato dal titolare e dal consulente privacy prima dell'uso definitivo.",
-  sections: [
-    { title: "Dati trattati", body: "Dati anagrafici, contatti, dati aziendali, documenti, patente, prenotazioni, contratti, firme, veicoli, manutenzioni, scadenze, log tecnici e audit applicativi." },
-    { title: "Finalità", body: "Erogazione del gestionale, gestione noleggi, contratti, comunicazioni operative, sicurezza, assistenza, obblighi amministrativi e miglioramento del servizio." },
-    { title: "Ruoli privacy", body: "Il cliente SaaS opera normalmente come titolare del trattamento sui dati dei propri clienti. Fleetum opera come fornitore/responsabile tecnico secondo accordi contrattuali e DPA da finalizzare." },
-    { title: "Conservazione", body: "I dati sono conservati per il tempo necessario a finalità contrattuali, fiscali, operative e di sicurezza. Le policy di retention devono essere configurate e validate per ogni contesto produttivo." },
-    { title: "Diritti", body: "Accesso, rettifica, cancellazione, limitazione, opposizione e portabilità possono essere esercitati tramite i canali privacy indicati dal titolare del trattamento." }
-  ]
-};
-
-const cookieDocument: LegalDocument = {
-  badge: "Cookie",
-  title: "Cookie Policy",
-  version: "2026-05-17",
-  intro: "Fleetum usa cookie tecnici necessari al funzionamento e può usare strumenti analytics solo dopo consenso esplicito.",
-  sections: [
-    { title: "Cookie necessari", body: "Servono per sicurezza, sessione, preferenze essenziali e navigazione. Non possono essere disattivati senza compromettere il servizio." },
-    { title: "Analytics", body: "Eventuali analytics vengono caricati solo dopo consenso. In assenza di consenso restano bloccati." },
-    { title: "Marketing", body: "Eventuali strumenti marketing o remarketing richiedono consenso separato e revocabile." },
-    { title: "Revoca", body: "Puoi modificare le preferenze cancellando il consenso nel browser o usando il banner preferenze quando disponibile." }
-  ]
-};
+const asLegalDocument = (notice: (typeof publicNotices)[keyof typeof publicNotices]): LegalDocument => ({
+  badge: notice.eyebrow,
+  title: notice.title,
+  version: notice.revision,
+  intro: notice.intro,
+  sections: notice.items.map(([title, body, id]) => ({ title, body, id }))
+});
 
 const termsDocument: LegalDocument = {
   badge: "Termini",
@@ -74,8 +56,8 @@ const dpaDocument: LegalDocument = {
 };
 
 const documents: Record<LegalDocumentType, LegalDocument> = {
-  privacy: privacyDocument,
-  cookie: cookieDocument,
+  privacy: asLegalDocument(publicNotices.privacy),
+  cookie: asLegalDocument(publicNotices.cookie),
   terms: termsDocument,
   dpa: dpaDocument
 };
@@ -131,17 +113,22 @@ export const LegalDocumentPage = ({ type }: { type: LegalDocumentType }) => {
           </div>
           <div className="fleetum-legal-grid">
             {document.sections.map((section) => (
-              <section key={section.title}>
+              <section key={section.title} id={section.id}>
                 <ShieldCheck size={18} />
                 <h2>{section.title}</h2>
                 <p>{section.body}</p>
               </section>
             ))}
           </div>
-          <div className="fleetum-legal-note">
+          {type === "privacy" || type === "cookie" ? (
+            <div className="fleetum-legal-note">
+              <strong>Contatto privacy · <a href="mailto:info@fleetum.it">info@fleetum.it</a></strong>
+              <p>In revisione · <a href={getPublicHomeHref() + type}>Consulta l’informativa sul sito Fleetum</a></p>
+            </div>
+          ) : <div className="fleetum-legal-note">
             <strong>Nota importante</strong>
             <p>Questi documenti sono predisposizioni operative. Per pieno valore legale servono revisione professionale, dati societari definitivi, elenco subfornitori e versionamento approvato.</p>
-          </div>
+          </div>}
         </article>
       </div>
       <PublicFooter tone="light" />
@@ -168,16 +155,10 @@ export const DemoRequestPage = () => {
     setStatus("loading");
     setError("");
     const form = new FormData(formElement);
-    const fleetSize = form.get("fleetSize");
-    const analyticsContext = getConsentedPublicAnalyticsContext();
     const contact = Object.fromEntries(
       Array.from(form.entries()).filter(([, value]) => typeof value !== "string" || value.trim() !== "")
     );
-    const payload = {
-      ...contact,
-      consentAnalytics: Boolean(analyticsContext),
-      ...(analyticsContext ?? {})
-    };
+    const payload = { ...contact, consentAnalytics: false };
     try {
       const requestFingerprint = JSON.stringify(contact);
       if (requestRef.current?.fingerprint !== requestFingerprint) {
@@ -193,14 +174,14 @@ export const DemoRequestPage = () => {
       });
       if (!response.ok) {
         const problem = await response.json().catch(() => null);
+        if (response.status === 409 && problem?.error === "IDEMPOTENCY_KEY_REUSED") {
+          throw new Error("Una richiesta precedente potrebbe essere già arrivata. Non inviarla di nuovo. Per una verifica scrivi a info@fleetum.it.");
+        }
         throw new Error(
           problem?.message || problem?.error || "Richiesta non inviata. Riprova tra poco."
         );
       }
-      trackPublicEvent("DEMO_FORM_SUBMIT", {
-        placement: "demo_page",
-        fleetSize: typeof fleetSize === "string" && fleetSize ? fleetSize : "not_provided"
-      });
+      trackPublicEvent("DEMO_FORM_SUBMIT");
       setStatus("success");
       requestRef.current = null;
       formElement.reset();
@@ -294,7 +275,9 @@ export const DemoRequestPage = () => {
             <div className="fleetum-demo-form-head">
               <span>Richiedi una demo</span>
               <h2>Costruiamola intorno al tuo autonoleggio.</h2>
-              <p>Condividi le informazioni essenziali: prepareremo una sessione focalizzata sulle tue priorità.</p>
+              <p>Silvio Masuccio usa i tuoi dati per rispondere alla richiesta, senza iscriverti a promozioni.
+                {" "}<a href={getPublicHomeHref() + "privacy#richieste-demo"} target="_blank" rel="noopener noreferrer">Informativa privacy</a>
+                {" · "}<a href="mailto:info@fleetum.it">info@fleetum.it</a></p>
             </div>
             <label className="fleetum-demo-field">
               <span>Azienda</span>
@@ -333,7 +316,7 @@ export const DemoRequestPage = () => {
               {status === "loading" ? "Invio in corso..." : "Prepara la mia demo"} <Mail size={16} aria-hidden="true" />
             </button>
             <p className="fleetum-demo-privacy-note">
-              Usiamo i dati solo per gestire questa richiesta. Nessuna newsletter automatica. Consulta la <a href="/privacy">privacy policy</a>.
+              Lascia vuoto il telefono se preferisci essere ricontattato via email. Evita dati e documenti dei conducenti.
             </p>
             <div className="fleetum-demo-feedback" aria-live="polite" aria-atomic="true">
               {status === "success" ? (

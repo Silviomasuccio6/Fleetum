@@ -320,6 +320,16 @@ test("keeps demo submission connected to the public API with consent-aware analy
   assert.doesNotMatch(demoForm, /platform-api/);
 });
 
+test("privacy separates the demo review deadline from copies and open cases", async () => {
+  const page = await readFile(routeHtml("privacy"), "utf8");
+  assert.match(page, /richieste demo senza seguito.{0,80}180 giorni/);
+  assert.match(page, /ancora aperte o riaperte sono escluse/);
+  assert.match(page, /riesame della richiesta non cancella automaticamente/);
+  assert.match(page, /rotazione di 30 giorni dopo gli invii riusciti/);
+  assert.match(page, /errore di invio può ritardarla/);
+  assert.match(page, /Opposizione al trattamento/);
+});
+
 test("emits hashed Next assets and production-ready brand files", async () => {
   const nextEntries = await readdir(path.join(outRoot, "_next"));
   assert.ok(nextEntries.length > 0);
@@ -349,4 +359,32 @@ test("emits hashed Next assets and production-ready brand files", async () => {
     await pngDimensions("public/brand/fleetum-apple-touch-icon.png"),
     { width: 180, height: 180 },
   );
+});
+
+test("both first-layer notices link to the current edition with practical retention criteria", async () => {
+  const page = await readFile(routeHtml("privacy"), "utf8");
+  const cookie = await readFile(routeHtml("cookie"), "utf8");
+  for (const html of [page, cookie]) {
+    assert.match(html, /Versione 2026-12-17/);
+    assert.match(html, /mailto:info@fleetum.it/);
+    assert.match(html, /Silvio Masuccio/);
+  }
+  for (const id of ["richieste-demo", "creazione-account", "trasferimenti", "conservazione", "diritti", "account-incompleti"]) {
+    assert.ok(page.includes('id="' + id + '"'), id);
+  }
+  assert.match(page, /30 giorni di inattività/);
+  assert.match(page, /Resend/);
+  assert.match(page, /OVHcloud/);
+  assert.match(page, /Stati Uniti/);
+  assert.match(page, /riesame dopo 180 giorni/);
+  assert.match(page, /non attiva un abbonamento/);
+  assert.match(page, /rim[a-z]+ recuperabili per altri 30 giorni/);
+  assert.match(cookie, /non prolunga questo periodo/);
+  assert.match(cookie, /180 giorni/);
+  assert.match(cookie, /90 giorni/);
+  assert.match(page, /Alcune copie sono conservate oltre i 30 giorni/);
+  assert.match(page, /La pulizia automatica della coda è disattivata/);
+  assert.match(cookie, /La cancellazione automatica degli eventi è disattivata/);
+  assert.match(cookie, /oltre i 90 giorni/);
+  assert.match(page, /Alcune richieste precedenti possono includere/);
 });

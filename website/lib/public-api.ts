@@ -1,6 +1,7 @@
+import { COOKIE_CONSENT_VERSION, currentAnalyticsGrant } from "./consent-period";
 export const COOKIE_CONSENT_STORAGE_KEY =
   "fleetum-cookie-preferences-v1";
-export const COOKIE_CONSENT_VERSION = "2026-12-13";
+export { COOKIE_CONSENT_VERSION } from "./consent-period";
 export const PUBLIC_STATISTICS_ENABLED = process.env.NEXT_PUBLIC_FLEETUM_STATISTICS_ENABLED !== "false";
 export const COOKIE_CONSENT_EVENT = "fleetum:consent-updated";
 
@@ -45,7 +46,7 @@ export function readCookieChoice(): boolean | null {
     if (saved?.analytics === false) return false;
     if (saved?.analytics === true && saved.version === COOKIE_CONSENT_VERSION &&
         saved.necessary === true && saved.marketing === false &&
-        typeof saved.updatedAt === "string" && Number.isFinite(Date.parse(saved.updatedAt))) return true;
+        typeof saved.updatedAt === "string" && Number.isFinite(Date.parse(saved.updatedAt))) return currentAnalyticsGrant(saved.updatedAt);
   } catch {
     // A missing or unreadable preference leaves optional statistics off.
   }
@@ -94,11 +95,13 @@ export function synchronizePublicAnalyticsStorage() {
 
 export function saveCookieChoice(requested: boolean) {
   const analytics = requested && PUBLIC_STATISTICS_ENABLED && !isDoNotTrackEnabled();
+  // Re-saving a valid grant must not extend the lifetime of the visitor ID.
+  if (analytics && hasAnalyticsConsent()) return true;
   const choice = {
     version: COOKIE_CONSENT_VERSION, necessary: true, analytics,
     marketing: false, updatedAt: new Date().toISOString(),
   };
-  if (!analytics || !hasAnalyticsConsent()) clearPublicAnalyticsStorage();
+  clearPublicAnalyticsStorage();
   try {
     window.localStorage.setItem(COOKIE_CONSENT_STORAGE_KEY, JSON.stringify(choice));
     deniedInMemory = false;

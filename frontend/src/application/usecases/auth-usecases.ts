@@ -10,8 +10,7 @@ export const authUseCases = {
     password: string;
     phone?: string;
     adminRole?: string;
-    privacyAccepted?: boolean;
-    privacyNoticeVersion?: string;
+    privacyAccepted: { acknowledged: boolean; version: string };
     company?: Partial<TenantCompanyProfilePayload>;
   }) =>
     httpClient.post<{

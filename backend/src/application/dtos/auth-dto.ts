@@ -1,4 +1,4 @@
-export const SIGNUP_PRIVACY_VERSION = "2026-12-13";
+export const SIGNUP_PRIVACY_VERSION = "2026-12-17";
 
 export type SignupInput = {
   tenantName: string;

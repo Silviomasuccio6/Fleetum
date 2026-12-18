@@ -123,6 +123,9 @@ async function checkDemoRetry(t, mode) {
     };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     submissions.push({ key: request.headers()["x-idempotency-key"], body: request.postDataJSON() });
+    if (mode === "version conflict" && submissions.length === 2) {
+      return route.fulfill({ status: 409, headers, json: { error: "IDEMPOTENCY_KEY_REUSED" } });
+    }
     const ok = submissions.length === 2;
     await route.fulfill({ status: ok ? 202 : 503, headers, json: { ok } });
   });
@@ -139,7 +142,13 @@ async function checkDemoRetry(t, mode) {
   await submit.click();
   await expect(page.getByText(/Non è stato possibile confermare/)).toBeVisible();
   await submit.click();
-  await expect(page.getByRole("heading", { name: "Richiesta ricevuta" })).toBeVisible();
+  if (mode === "version conflict") {
+    await expect(page.getByText(/Una richiesta precedente potrebbe/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Richiesta ricevuta" })).toHaveCount(0);
+    await expect(page.locator("#company")).toHaveValue("Noleggio QA");
+  } else {
+    await expect(page.getByRole("heading", { name: "Richiesta ricevuta" })).toBeVisible();
+  }
   assert.equal(submissions.length, 2);
   assert.match(submissions[0].key, /^[A-Za-z0-9._:-]{8,128}$/);
   assert.deepEqual(submissions[1], submissions[0]);
@@ -151,7 +160,7 @@ async function checkDemoRetry(t, mode) {
 }
 
 test("demo retries with one key and no analytics when UUID generation is unavailable", async (t) => {
-  for (const mode of ["no randomUUID", "no crypto"]) {
+  for (const mode of ["no randomUUID", "no crypto", "version conflict"]) {
     await t.test(mode, (t) => checkDemoRetry(t, mode));
   }
 });
@@ -182,7 +191,7 @@ test("closing uses only necessary storage; consent and withdrawal cover all open
   const initial = await snapshot(b);
   assert.ok(initial.visitor && initial.session && initial.campaign);
   await expect.poll(() => events.some(event => event.path.startsWith("/prezzi"))).toBe(true);
-  assert.ok(events.every(event => event.consentVersion === "2026-12-13"));
+  assert.ok(events.every(event => event.consentVersion === "2026-12-17"));
   await handle(b).click();
   assert.equal(await statistics(b).isChecked(), true);
   await statistics(b).uncheck();
@@ -229,7 +238,7 @@ test("closing uses only necessary storage; consent and withdrawal cover all open
 });
 
 test("legacy refusals persist; corrupt or old grants, blocked storage and DNT fail closed", async (t) => {
-  for (const scenario of ["old-refusal", "old-grant", "malformed", "bad-type", "blocked", "dnt"]) {
+  for (const scenario of ["expired", "future", "old-refusal", "old-grant", "malformed", "bad-type", "blocked", "dnt"]) {
     await t.test(scenario, async (t) => {
       const { context, events } = await consentFixture(t);
       await context.addInitScript(([mode, preference, visitor, session, campaign]) => {
@@ -242,6 +251,10 @@ test("legacy refusals persist; corrupt or old grants, blocked storage and DNT fa
         sessionStorage.setItem(session, "synthetic-legacy-session");
         sessionStorage.setItem(campaign, '{"utmCampaign":"old"}');
         if (mode === "dnt") Object.defineProperty(navigator, "doNotTrack", { value: "1" });
+        if (mode === "expired" || mode === "future") localStorage.setItem(preference, JSON.stringify({
+          necessary: true, analytics: true, marketing: false, version: "2026-12-17",
+          updatedAt: new Date(Date.now() + (mode === "expired" ? -181 : 1) * 86_400_000).toISOString(),
+        }));
         if (mode === "old-refusal") localStorage.setItem(preference, '{"analytics":false}');
         if (mode === "old-grant") localStorage.setItem(preference, '{"analytics":true}');
         if (mode === "malformed") localStorage.setItem(preference, "{");
@@ -249,7 +262,7 @@ test("legacy refusals persist; corrupt or old grants, blocked storage and DNT fa
       }, [scenario, storageKey, visitorKey, sessionKey, campaignKey]);
       const page = await context.newPage();
       await page.goto(origin + "/demo/?utm_source=fixture");
-      if (scenario === "old-refusal") await handle(page).waitFor();
+      if (["old-refusal", "expired", "future"].includes(scenario)) await handle(page).waitFor();
       else await banner(page).waitFor();
       if (scenario === "dnt") assert.equal(await banner(page).getByRole("button", { name: "Accetta statistiche" }).isDisabled(), true);
       if (scenario === "blocked") {
@@ -270,8 +283,8 @@ if (process.env.FLEETUM_TEST_STATISTICS_PAUSED === "1") {
     const { context, events } = await consentFixture(t);
     await context.addInitScript(([key, visitor, session, campaign]) => {
       localStorage.setItem(key, JSON.stringify({
-        version: "2026-12-13", necessary: true, analytics: true, marketing: false,
-        updatedAt: "2026-12-13T10:00:00.000Z",
+        version: "2026-12-17", necessary: true, analytics: true, marketing: false,
+        updatedAt: new Date().toISOString(),
       }));
       localStorage.setItem(visitor, "previous-fixture-visitor");
       sessionStorage.setItem(session, "previous-fixture-session");
@@ -288,3 +301,93 @@ if (process.env.FLEETUM_TEST_STATISTICS_PAUSED === "1") {
     assert.equal(events.length, 0);
   });
 }
+
+test("all plans accept a contact independently from optional statistics", async (t) => {
+  for (const [plan, choice] of [["starter", "decline"], ["pro", "grant"], ["enterprise", "dismiss"]]) {
+    await t.test(plan, async (t) => {
+      const { context, events } = await consentFixture(t);
+      const requests = [];
+      await context.route("**/public/demo-request", async (route) => {
+        const headers = {
+          "access-control-allow-origin": origin,
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "content-type, x-idempotency-key",
+        };
+        if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+        requests.push(route.request().postDataJSON());
+        return route.fulfill({ status: 202, headers, json: { ok: true } });
+      });
+      const page = await context.newPage();
+      await page.setViewportSize({ width: plan === "starter" ? 1440 : 390, height: 900 });
+      await page.goto(origin + "/demo/?plan=" + plan + "&utm_source=synthetic");
+      const action = choice === "decline" ? "Rifiuta non necessari"
+        : choice === "dismiss" ? "Chiudi e usa solo i necessari" : "Accetta statistiche";
+      await banner(page).getByRole("button", { name: action, exact: true }).click();
+      await handle(page).waitFor();
+      await page.locator("#name").fill("Operatore QA");
+      await page.locator("#email").fill("demo@example.invalid");
+      await page.getByRole("button", { name: "Continua", exact: true }).click();
+      await page.locator("#company").fill("Noleggio QA");
+      const submit = page.getByRole("button", { name: "Invia richiesta", exact: true });
+      await submit.click();
+      assert.equal(requests.length, 0);
+      await page.locator('input[name="privacy"]').check();
+      await submit.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("heading", { name: "Richiesta ricevuta" })).toBeVisible();
+      assert.equal(requests.length, 1);
+      const request = requests[0];
+      assert.ok(request.message.toLowerCase().includes("piano di interesse: " + plan));
+      assert.equal(request.consentAnalytics, false);
+      for (const key of ["visitorId", "sessionId", "utmSource", "referrer", "consentVersion"]) {
+        assert.ok(!(key in request));
+      }
+      if (choice === "grant") {
+        await expect.poll(() => events.filter(e => e.eventType === "DEMO_FORM_SUBMIT")).toEqual([{
+          eventType: "DEMO_FORM_SUBMIT", path: "/demo", consentAnalytics: true, consentVersion: "2026-12-17"
+        }]);
+      } else {
+        assert.equal(events.length, 0);
+      }
+    });
+  }
+});
+
+test("saving the same statistics choice does not extend an existing visitor beyond 180 days", async (t) => {
+  const { context, events } = await consentFixture(t);
+  const page = await context.newPage();
+  const day = 86_400_000;
+  const start = Date.UTC(2026, 0, 1, 12);
+  await page.clock.setFixedTime(start);
+  await page.goto(origin + "/demo/");
+  await banner(page).getByRole("button", { name: "Chiudi e usa solo i necessari" }).click();
+  await handle(page).click();
+  await statistics(page).check();
+  const save = page.getByRole("button", { name: "Salva preferenze" });
+  await save.click();
+  const readStamp = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)).updatedAt, storageKey);
+  const stamp = await readStamp();
+  assert.equal(stamp, new Date(start).toISOString());
+  await expect.poll(() => events.length).toBeGreaterThan(0);
+  const first = await snapshot(page);
+  assert.ok(first.visitor);
+  await page.clock.setFixedTime(start + 179 * day);
+  await handle(page).click();
+  assert.equal(await statistics(page).isChecked(), true);
+  await save.click();
+  assert.equal(await readStamp(), stamp);
+  assert.equal((await snapshot(page)).visitor, first.visitor);
+
+  const recorded = events.length;
+  await page.clock.setFixedTime(start + 180 * day);
+  await page.reload();
+  await handle(page).click();
+  assert.equal(await statistics(page).isChecked(), false);
+  assert.deepEqual(await snapshot(page), { visitor: null, session: null, campaign: null, locale: null });
+  assert.equal(events.length, recorded);
+  await statistics(page).check();
+  await save.click();
+  await expect.poll(async () => (await snapshot(page)).visitor).toBeTruthy();
+  assert.notEqual((await snapshot(page)).visitor, first.visitor);
+  assert.equal(await readStamp(), new Date(start + 180 * day).toISOString());
+});

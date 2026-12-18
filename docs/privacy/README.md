@@ -2,13 +2,15 @@
 
 Stato: BOZZA TECNICA VERSIONATA
 
-Ultimo aggiornamento: 2026-05-05
+Ultimo aggiornamento 2026-12-17
 
 ## Scopo
 
 Questa cartella contiene il pacchetto privacy D13 del gestionale.
 
-I documenti sono pensati come base operativa per produzione SaaS, ma non sono un parere legale. Prima del go-live devono essere completati con dati aziendali reali e validati da DPO/Legal.
+Per la raccolta di richieste usare l’[informativa di sito e app](../../website/lib/public-notices.ts), il [registro fornitori](dpa-fornitori.md) e i [criteri di conservazione](data-retention-deletion-policy.md). L’edizione del 17 dicembre è una proposta locale da riesaminare con il titolare e il consulente. Le tre scelte di piano conducono al modulo di contatto. L’accesso Google e la creazione di un account sono trattamenti distinti dalla richiesta demo.
+
+La vendita di abbonamenti e il trattamento dei dati di noleggio per conto di terzi richiedono una decisione separata. Il fascicolo privato, le prove di adesione e i numeri delle pratiche di assistenza restano fuori dal repository.
 
 ## Struttura
 
@@ -19,7 +21,7 @@ I documenti sono pensati come base operativa per produzione SaaS, ma non sono un
 | `informativa-privacy-template.md` | Template informativa da personalizzare |
 | `informativa-privacy.md` | Bozza informativa estesa, se usata dal team |
 | `dpa-fornitori-template.md` | Template DPA fornitori |
-| `dpa-fornitori.md` | Bozza registro/DPA fornitori estesa, se usata dal team |
+| [Registro fornitori](dpa-fornitori.md) | Flussi, paesi, prove contrattuali e condizioni di attivazione |
 | `data-retention-deletion-policy.md` | Policy retention/cancellazione tecnica |
 | `retention-cancellazione.md` | Bozza retention estesa, se usata dal team |
 | `privacy-technical-controls.md` | Controlli tecnici privacy-by-design |
@@ -36,8 +38,8 @@ I documenti sono pensati come base operativa per produzione SaaS, ma non sono un
 
 Prima del go-live servono:
 
-1. approvazione DPO/Legal;
-2. DPA reali firmati con fornitori;
+1. validazione del gestore con il consulente privacy e il DPO se designato
+2. accordi applicabili ai responsabili documentati, inclusa adesione elettronica, con verifica dei trasferimenti
 3. retention tecnica implementata e testata;
 4. cancellazione/anonymizzazione verificata;
 5. storage allegati governato, privato e cifrato;

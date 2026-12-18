@@ -244,7 +244,7 @@ describe("email command outbox atomicity", () => {
         const req = {
           headers: { "x-idempotency-key": key }, body: {
             fullName: "Referente Collaudo", email: `${plan.toLowerCase()}@fleetum-qa.invalid`,
-            companyName: "Flotta Sintetica", source: runId, message: `Piano di interesse: ${plan}.`
+            companyName: "Flotta Sintetica", source: runId, websiteUrl: "", consentAnalytics: false, message: `Piano di interesse: ${plan}.`
           }
         };
         const before = inbox.length;
@@ -260,6 +260,11 @@ describe("email command outbox atomicity", () => {
         assert.match(inbox[before].html ?? "", new RegExp(plan));
         assert.doesNotMatch(inbox[before].text, /Dimensione flotta:/);
         const lead = await prisma.demoLead.findUniqueOrThrow({ where: { idempotencyKey: key } });
+        // The last deployed API checks the digest of the parsed request on replay.
+        const rollbackDigest = createHash("sha256").update(JSON.stringify(req.body, [
+          "companyName", "fullName", "email", "message", "source", "consentAnalytics", "websiteUrl"
+        ])).digest("hex");
+        assert.equal(lead.requestHash, rollbackDigest);
         assert.equal(lead.fleetSize, null);
         assert.equal(lead.visitorId, null);
         assert.equal(lead.sessionId, null);
@@ -280,8 +285,8 @@ describe("email command outbox atomicity", () => {
       email: `${runId}@example.test`,
       fleetSize: "11-30",
       source: runId,
-      visitorId: `${runId}-visitor`,
-      consentAnalytics: true
+      visitorId: `${runId}-visitor`, sessionId: `${runId}-session`, utmCampaign: "synthetic", referrer: "https://example.test",
+      consentAnalytics: true, consentVersion: "2026-12-17"
     };
     const request = {
       body,
@@ -299,12 +304,20 @@ describe("email command outbox atomicity", () => {
       assert.ok(lead.emailQueueId);
       assert.equal(await prisma.demoLead.count({ where: { idempotencyKey: key } }), 1);
       assert.equal(await prisma.emailQueue.count({ where: { id: lead.emailQueueId! } }), 1);
-      assert.equal(await prisma.websiteEvent.count({ where: { visitorId: privacyHash(`${runId}-visitor`) } }), 1);
+      assert.equal(await prisma.websiteEvent.count({ where: { visitorId: privacyHash(`${runId}-visitor`) } }), 0);
+      assert.equal(lead.visitorId, null);
+      assert.equal(lead.sessionId, null);
+      assert.equal(lead.utmCampaign, null);
+      assert.equal(lead.referrer, null);
+      assert.equal(await prisma.websiteEvent.count({ where: {
+        metadata: { path: ["leadId"], equals: lead.id }
+      } }), 0);
       assert.ok(first.headers["Idempotency-Replayed"] === "true" || second.headers["Idempotency-Replayed"] === "true");
 
       const revoked = { ...request, body: { ...body, consentAnalytics: false, visitorId: undefined } };
       for (const hash of [
-        lead.requestHash, createHash("sha256").update(JSON.stringify(publicDemoRequestSchema.parse(body))).digest("hex")
+        lead.requestHash, createHash("sha256").update(JSON.stringify(body)).digest("hex"),
+        createHash("sha256").update(JSON.stringify(publicDemoRequestSchema.parse(body))).digest("hex")
       ]) {
         await prisma.demoLead.update({ where: { id: lead.id }, data: { requestHash: hash } });
         const afterRevocation = response();
@@ -336,7 +349,7 @@ describe("email command outbox atomicity", () => {
       const retryResponses = [response(), response()];
       await Promise.all(retryResponses.map(result => handlePublicDemoRequest(retryRequest, result as any)));
       assert.ok(retryResponses.every(result => result.statusCode === 202));
-      assert.equal(await prisma.websiteEvent.count({ where: retryEvents }), 1);
+      assert.equal(await prisma.websiteEvent.count({ where: retryEvents }), 0);
 
       await assert.rejects(
         () => handlePublicDemoRequest({ ...request, body: { ...body, companyName: "Payload diverso" } }, response() as any),
@@ -353,7 +366,14 @@ describe("email command outbox atomicity", () => {
         body: { ...body, email: `failure-${runId}@example.test` }
       }, response() as any), /synthetic demo enqueue failure/);
       assert.equal(await prisma.demoLead.count({ where: { idempotencyKey: failedKey } }), 0);
-      assert.equal(await prisma.websiteEvent.count({ where: { visitorId: privacyHash(`${runId}-visitor`) } }), 1);
+      assert.equal(await prisma.websiteEvent.count({ where: { visitorId: privacyHash(`${runId}-visitor`) } }), 0);
+      assert.equal(lead.visitorId, null);
+      assert.equal(lead.sessionId, null);
+      assert.equal(lead.utmCampaign, null);
+      assert.equal(lead.referrer, null);
+      assert.equal(await prisma.websiteEvent.count({ where: {
+        metadata: { path: ["leadId"], equals: lead.id }
+      } }), 0);
     } finally {
       (emailQueueCronService as any).enqueue = originalEnqueue;
       (emailQueueCronService as any).processPending = originalProcessPending;
