@@ -6,8 +6,8 @@ import { env } from "../../shared/config/env.js";
 import { metrics } from "../observability/metrics.js";
 
 export const startPrivacyRetentionCron = (service: PrivacyComplianceService): ScheduledTask => {
-  // One process must not overlap its own cleanup. Cross-process scheduling remains
-  // an operational requirement; this is not a distributed lock.
+  // Avoid overlap here. Each global archive also has a database lock.
+  // Keep a single scheduler for per-tenant cleanup.
   let running = false;
   return cron.schedule(env.PRIVACY_RETENTION_CRON_SCHEDULE, async () => {
     if (!env.PRIVACY_RETENTION_CRON_ENABLED || running) return;
@@ -18,13 +18,28 @@ export const startPrivacyRetentionCron = (service: PrivacyComplianceService): Sc
     let globalFailed = false;
 
     try {
-      let globalResult: Awaited<ReturnType<PrivacyComplianceService["runGlobalRetention"]>> | null = null;
+      const archives = [];
       if (env.PRIVACY_RETENTION_GLOBAL_ENABLED) {
-        try {
-          globalResult = await service.runGlobalRetention({ confirmation: "RUN_GLOBAL_RETENTION" });
-        } catch {
-          globalFailed = true;
+        if (env.PRIVACY_RETENTION_TARGETS.length === 0) globalFailed = true;
+        for (const target of env.PRIVACY_RETENTION_TARGETS) {
+          try {
+            const { executed, deleted, purged, more, limit } = await service.runGlobalRetention({
+              confirmation: "RUN_GLOBAL_RETENTION", target
+            });
+            archives.push({ target, executed, deleted, purged, more, limit });
+          } catch {
+            archives.push({ target, failed: true });
+            globalFailed = true;
+          }
         }
+      }
+      // A successful tenant job alone says nothing about global data.
+      // Report aggregate backlog even while global writes are disabled.
+      let remaining;
+      try {
+        remaining = (await service.previewGlobalRetention()).candidates;
+      } catch {
+        globalFailed = true;
       }
       // Bound the run and paginate by immutable IDs. Deleting/deactivating a row
       // cannot shift an offset and skip the next tenant.
@@ -72,9 +87,7 @@ export const startPrivacyRetentionCron = (service: PrivacyComplianceService): Sc
       }
 
       const summary = {
-          global: globalResult
-            ? { enabled: true, deleted: globalResult.deleted, purged: globalResult.purged }
-            : { enabled: env.PRIVACY_RETENTION_GLOBAL_ENABLED },
+          global: { enabled: env.PRIVACY_RETENTION_GLOBAL_ENABLED, archives, remaining },
           globalFailed,
           tenantsProcessed,
           tenantsFailed,

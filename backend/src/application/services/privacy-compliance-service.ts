@@ -6,7 +6,7 @@ import { PrismaAuditLogRepository } from "../../infrastructure/repositories/pris
 import { metrics } from "../../infrastructure/observability/metrics.js";
 import { deleteRetiredPhysicalObject } from "../../infrastructure/storage/upload-persistence.js";
 import { storageProvider } from "../../infrastructure/storage/storage-provider.js";
-import { env } from "../../shared/config/env.js";
+import { env, isRetentionTarget, type RetentionTarget } from "../../shared/config/env.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import {
   RENTAL_CUSTOMER_DATA_EXPORT_SCHEMA_VERSION,
@@ -36,6 +36,47 @@ const validateRetentionDays = (value: number | undefined, fallback: number, name
   return days;
 };
 
+type GlobalPolicy = {
+  websiteEventRetentionDays?: number;
+  demoLeadRetentionDays?: number;
+  emailQueuePayloadRetentionDays?: number;
+};
+
+const retentionWindow = (input: GlobalPolicy) => {
+  const now = new Date();
+  const policy = {
+    websiteEventRetentionDays: validateRetentionDays(
+      input.websiteEventRetentionDays, retentionDefaults.websiteEventRetentionDays, "websiteEventRetentionDays"
+    ),
+    demoLeadRetentionDays: validateRetentionDays(
+      input.demoLeadRetentionDays, retentionDefaults.demoLeadRetentionDays, "demoLeadRetentionDays"
+    ),
+    emailQueuePayloadRetentionDays: validateRetentionDays(
+      input.emailQueuePayloadRetentionDays, retentionDefaults.emailQueuePayloadRetentionDays, "emailQueuePayloadRetentionDays"
+    ),
+    ...(env.PRIVACY_RETENTION_FAILED_REMINDER_DAYS
+      ? { failedReminderDays: env.PRIVACY_RETENTION_FAILED_REMINDER_DAYS } : {})
+  };
+  const cutoffs = {
+    websiteEventCutoff: subDays(now, policy.websiteEventRetentionDays).toISOString(),
+    demoLeadCutoff: subDays(now, policy.demoLeadRetentionDays).toISOString(),
+    emailQueuePayloadCutoff: subDays(now, policy.emailQueuePayloadRetentionDays).toISOString(),
+    ...(policy.failedReminderDays ? { failedReminderCutoff: subDays(now, policy.failedReminderDays).toISOString() } : {})
+  };
+  const events = { createdAt: { lt: new Date(cutoffs.websiteEventCutoff) } };
+  const queue: Prisma.EmailQueueWhereInput = {
+    status: { in: ["SENT", "FAILED"] }, payloadPurgedAt: null, processingToken: null,
+    updatedAt: { lt: new Date(cutoffs.emailQueuePayloadCutoff) }
+  };
+  const failed: Prisma.ReminderWhereInput | undefined = cutoffs.failedReminderCutoff ? {
+    channel: "EMAIL", type: { in: ["AUTOMATIC", "AUTOMATIC_RETRY", "ESCALATION"] },
+    success: false, sentAt: { lt: new Date(cutoffs.failedReminderCutoff) },
+    OR: [{ recipient: { not: "[redacted]" } }, { subject: { not: null } },
+      { body: { not: "[redacted]" } }, { errorMessage: { not: null } }]
+  } : undefined;
+  return { now, policy, cutoffs, events, queue, failed };
+};
+
 const safeEmailQueueMetaKeys = new Set([
   "tenantId",
   "contractId",
@@ -45,6 +86,7 @@ const safeEmailQueueMetaKeys = new Set([
   "invoiceDeliveryId",
   "stoppageId",
   "reminderType",
+  "automaticHold",
   "emailProvider",
   "sentAt"
 ]);
@@ -135,141 +177,98 @@ export class PrivacyComplianceService {
     };
   }
 
-  async previewGlobalRetention(input: {
-    websiteEventRetentionDays?: number;
-    demoLeadRetentionDays?: number;
-    emailQueuePayloadRetentionDays?: number;
-  } = {}) {
-    const now = new Date();
-    const policy = {
-      websiteEventRetentionDays: validateRetentionDays(
-        input.websiteEventRetentionDays,
-        retentionDefaults.websiteEventRetentionDays,
-        "websiteEventRetentionDays"
-      ),
-      demoLeadRetentionDays: validateRetentionDays(
-        input.demoLeadRetentionDays,
-        retentionDefaults.demoLeadRetentionDays,
-        "demoLeadRetentionDays"
-      ),
-      emailQueuePayloadRetentionDays: validateRetentionDays(
-        input.emailQueuePayloadRetentionDays,
-        retentionDefaults.emailQueuePayloadRetentionDays,
-        "emailQueuePayloadRetentionDays"
-      )
-    };
-    const cutoffs = {
-      websiteEventCutoff: subDays(now, policy.websiteEventRetentionDays),
-      demoLeadCutoff: subDays(now, policy.demoLeadRetentionDays),
-      emailQueuePayloadCutoff: subDays(now, policy.emailQueuePayloadRetentionDays)
-    };
-
-    const [websiteEvents, demoLeads, emailQueuePayloads] = await Promise.all([
-      prisma.websiteEvent.count({ where: { createdAt: { lt: cutoffs.websiteEventCutoff } } }),
-      prisma.demoLead.count({ where: { createdAt: { lt: cutoffs.demoLeadCutoff } } }),
-      prisma.emailQueue.count({
-        where: {
-          status: { in: ["SENT", "FAILED"] },
-          processingToken: null,
-          payloadPurgedAt: null,
-          updatedAt: { lt: cutoffs.emailQueuePayloadCutoff }
-        }
-      })
+  async previewGlobalRetention(input: GlobalPolicy = {}) {
+    const { now, policy, cutoffs, events, queue, failed } = retentionWindow(input);
+    const [websiteEvents, demoLeads, emailQueuePayloads, failedReminders] = await Promise.all([
+      prisma.websiteEvent.count({ where: events }),
+      prisma.demoLead.count({ where: { createdAt: { lt: new Date(cutoffs.demoLeadCutoff) } } }),
+      prisma.emailQueue.count({ where: queue }),
+      failed ? prisma.reminder.count({ where: failed }) : undefined
     ]);
-
     return {
-      generatedAt: now.toISOString(),
-      mode: "dry_run",
-      policy,
-      cutoffs: {
-        websiteEventCutoff: cutoffs.websiteEventCutoff.toISOString(),
-        demoLeadCutoff: cutoffs.demoLeadCutoff.toISOString(),
-        emailQueuePayloadCutoff: cutoffs.emailQueuePayloadCutoff.toISOString()
+      generatedAt: now.toISOString(), mode: "dry_run", policy, cutoffs,
+      scheduled: {
+        enabled: env.PRIVACY_RETENTION_CRON_ENABLED && env.PRIVACY_RETENTION_GLOBAL_ENABLED && env.PRIVACY_RETENTION_TARGETS.length > 0,
+        targets: env.PRIVACY_RETENTION_TARGETS, limitPerTarget: env.PRIVACY_RETENTION_BATCH_SIZE
       },
-      // A creation date alone cannot establish closure or lack of recent activity.
       manualReview: { demoLeadsByCreationDate: demoLeads },
-      candidates: { websiteEvents, demoLeads: 0, emailQueuePayloads }
+      candidates: { websiteEvents, demoLeads: 0, emailQueuePayloads, ...(failed ? { failedReminders } : {}) }
     };
   }
 
-  async runGlobalRetention(input: {
+  async runGlobalRetention(input: GlobalPolicy & {
     confirmation: string;
-    websiteEventRetentionDays?: number;
-    demoLeadRetentionDays?: number;
-    emailQueuePayloadRetentionDays?: number;
+    target: RetentionTarget;
+    limit?: number;
   }) {
     if (input.confirmation !== "RUN_GLOBAL_RETENTION") {
-      throw new AppError(
-        "Conferma richiesta per eseguire la retention globale",
-        400,
-        "RETENTION_CONFIRMATION_REQUIRED"
-      );
+      throw new AppError("Conferma richiesta per eseguire la retention globale", 400, "RETENTION_CONFIRMATION_REQUIRED");
     }
-
-    const preview = await this.previewGlobalRetention(input);
-    const websiteEventCutoff = new Date(preview.cutoffs.websiteEventCutoff);
-    const emailQueuePayloadCutoff = new Date(preview.cutoffs.emailQueuePayloadCutoff);
-    const purgedAt = new Date();
-
-    const deleted = await prisma.$transaction(async (tx) => {
-      const websiteEvents = await tx.websiteEvent.deleteMany({
-        where: { createdAt: { lt: websiteEventCutoff } }
-      });
-      // Only closeReviewedDemo can remove a lead after an individual review.
-      return { websiteEvents: websiteEvents.count, demoLeads: 0 };
-    });
-
-    let emailQueuePayloads = 0;
-    let remainingCandidates = preview.candidates.emailQueuePayloads;
-    const emailBatchSize = 100;
-    while (remainingCandidates > 0) {
-      const emailPayloads = await prisma.emailQueue.findMany({
-        where: {
-          status: { in: ["SENT", "FAILED"] },
-          processingToken: null,
-          payloadPurgedAt: null,
-          updatedAt: { lt: emailQueuePayloadCutoff }
-        },
-        orderBy: { id: "asc" },
-        take: Math.min(emailBatchSize, remainingCandidates),
-        select: { id: true, meta: true }
-      });
-      if (emailPayloads.length === 0) break;
-
-      const batchPurged = await prisma.$transaction(async (tx) => {
-        let count = 0;
-        for (const email of emailPayloads) {
+    const { target } = input;
+    const limit = input.limit ?? env.PRIVACY_RETENTION_BATCH_SIZE;
+    if (!isRetentionTarget(target) || !Number.isInteger(limit) || limit < 1 || limit > 1000) {
+      throw new AppError("Archivio o limite non valido", 400, "INVALID_RETENTION_POLICY");
+    }
+    const { now, policy, cutoffs, events, queue, failed } = retentionWindow(input);
+    if (target === "failedReminders" && !failed) {
+      throw new AppError("Definire il termine per i solleciti falliti", 400, "INVALID_RETENTION_POLICY");
+    }
+    // One transaction per archive. Concurrent workers skip a busy archive.
+    // Read one extra id to report backlog, never loop over an unbounded snapshot.
+    return prisma.$transaction(async tx => {
+      const [lock] = await tx.$queryRaw<Array<{ acquired: boolean }>>`
+        SELECT pg_try_advisory_xact_lock(182612, hashtext(${target})) AS acquired
+      `;
+      const deleted = { websiteEvents: 0, demoLeads: 0 };
+      const purged = { emailQueuePayloads: 0, failedReminders: 0 };
+      const result = { target, limit, generatedAt: now.toISOString(), policy, cutoffs, deleted, purged };
+      if (!lock?.acquired) return { ...result, executed: false, more: null };
+      let more = false;
+      if (target === "events") {
+        const batch = await tx.websiteEvent.findMany({
+          where: events, take: limit + 1, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true }
+        });
+        const ids = batch.slice(0, limit).map(row => row.id);
+        deleted.websiteEvents = (await tx.websiteEvent.deleteMany({
+          where: { ...events, id: { in: ids } }
+        })).count;
+        more = batch.length > limit;
+      } else if (target === "queue") {
+        const batch = await tx.emailQueue.findMany({
+          where: queue, take: limit + 1, orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+          select: { id: true, meta: true, updatedAt: true }
+        });
+        for (const email of batch.slice(0, limit)) {
+          // A retry or edit since selection must win over redaction.
           const updated = await tx.emailQueue.updateMany({
-            where: {
-              id: email.id, payloadPurgedAt: null, processingToken: null,
-              status: { in: ["SENT", "FAILED"] }, updatedAt: { lt: emailQueuePayloadCutoff }
-            },
+            where: { ...queue, id: email.id, AND: { updatedAt: email.updatedAt } },
             data: {
-              recipient: "[redacted]",
-              subject: "[redacted]",
-              body: "[redacted]",
-              lastError: null,
-              deduplicationKey: null,
-              meta: purgeEmailQueueMeta(email.meta),
-              payloadPurgedAt: purgedAt
+              recipient: "[redacted]", subject: "[redacted]", body: "[redacted]",
+              lastError: null, deduplicationKey: null, meta: purgeEmailQueueMeta(email.meta),
+              payloadPurgedAt: now
             }
           });
-          count += updated.count;
+          purged.emailQueuePayloads += updated.count;
         }
-        return count;
-      });
-      emailQueuePayloads += batchPurged;
-      remainingCandidates -= emailPayloads.length;
-    }
-
-    return {
-      executed: true,
-      generatedAt: new Date().toISOString(),
-      policy: preview.policy,
-      cutoffs: preview.cutoffs,
-      deleted,
-      purged: { emailQueuePayloads }
-    };
+        more = batch.length > limit;
+      } else if (failed) {
+        const batch = await tx.reminder.findMany({
+          where: failed, take: limit + 1, orderBy: [{ sentAt: "asc" }, { id: "asc" }],
+          select: { id: true, tenantId: true, stoppageId: true, stoppage: { select: { tenantId: true } } }
+        });
+        for (const row of batch.slice(0, limit)) {
+          if (row.stoppage.tenantId !== row.tenantId) throw new Error("Reminder ownership mismatch");
+          const updated = await tx.reminder.updateMany({
+            where: { ...failed, id: row.id, tenantId: row.tenantId, stoppageId: row.stoppageId,
+              stoppage: { is: { tenantId: row.tenantId } } },
+            data: { recipient: "[redacted]", subject: null, body: "[redacted]", errorMessage: null }
+          });
+          purged.failedReminders += updated.count;
+        }
+        more = batch.length > limit;
+      }
+      return { ...result, executed: true, more };
+    }, { maxWait: 2000, timeout: 15000 });
   }
 
   async createErasureRequest(input: {

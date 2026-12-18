@@ -4,7 +4,7 @@ import { getSlaThresholdForPriority } from "../../services/sla-policy.js";
 import { prisma } from "../../../infrastructure/database/prisma/client.js";
 import { EmailQueueService } from "../../../infrastructure/email/email-queue-service.js";
 import {
-  automaticReminderIsDue, automaticReminderTypes, lockReminderContext, ReminderStoppage,
+  automaticReminderIsDue, automaticReminderOnHold, automaticReminderTypes, lockReminderContext, ReminderStoppage,
   manualReminderSiteAuthorizationReason
 } from "../../../infrastructure/email/reminder-email-dispatch.js";
 import { siteAccessForTenant } from "../../../infrastructure/auth/site-access-context.js";
@@ -65,6 +65,9 @@ export class SendReminderUseCase {
       if (row.status === "FAILED" && row.lastError?.startsWith("REMINDER_DISPATCH_BLOCKED:")) {
         throw new AppError("Invio sollecito non consentito", 403, "REMINDER_NOT_ALLOWED");
       }
+      if (row.status === "FAILED") {
+        throw new AppError("Sollecito non inviato. Verifica le impostazioni email e lo stato dell’invio.", 502, "REMINDER_DELIVERY_FAILED");
+      }
       return { success: false, queued: row.status === "PENDING" };
     } catch (error) {
       if (error instanceof AppError) throw error;
@@ -75,6 +78,7 @@ export class SendReminderUseCase {
   async automaticRun(now = new Date()) {
     const candidates = await this.stoppageRepository.listForAutomaticReminders(now) as Array<{ id: string; tenantId: string }>;
     let queued = 0;
+    let held = 0;
     for (const candidate of candidates) {
       try {
         const item = await prisma.$transaction(async (tx) => {
@@ -92,6 +96,7 @@ export class SendReminderUseCase {
             }, select: { id: true }
           });
           if (pending) return null;
+          if (await automaticReminderOnHold(tx, stoppage)) return "held" as const;
           const recipient = stoppage.workshopEmailSnapshot || stoppage.workshop.email;
           if (!recipient) return null;
           const { subject, body } = this.buildMessage(stoppage, now);
@@ -106,14 +111,15 @@ export class SendReminderUseCase {
           }, tx);
         }, { maxWait: 5000, timeout: 10000 });
         if (!item) continue;
+        if (item === "held") { held++; continue; }
         queued += 1;
         await this.emailQueueService.processPending(new Date(Math.max(now.getTime(), Date.now())), { ids: [item.id], take: 1 });
       } catch {
         // Isolate failed preparation/dispatch without logging payloads or
         // provider errors. An already persisted command remains recoverable.
-        logger.warn({ stoppageId: candidate.id }, "Automatic reminder preparation or dispatch failed");
+        logger.warn({}, "Automatic reminder preparation or dispatch failed");
       }
     }
-    return { processed: candidates.length, queued };
+    return { processed: candidates.length, queued, held };
   }
 }

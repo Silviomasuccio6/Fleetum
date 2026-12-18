@@ -63,13 +63,13 @@ Workflow proposto:
 |---|---|---:|
 | Cleanup token/sessioni scaduti | PRESENTE e testato localmente; schedulazione reale da verificare | P1 |
 | Retention file gia' soft-deleted | PRESENTE e testata su `StoredFileObject`; backfill file storici obbligatorio | P0 |
-| Retention `WebsiteEvent`, `DemoLead`, payload email terminali | PRESENTE con preview/run e cron globale disabilitato | P0 |
+| Eventi, coda e storico dei solleciti automatici falliti | Selezioni e limiti distinti. Demo con riesame individuale. | P0 |
 | Anonymization cliente assistita | PRESENTE e testata localmente; blocchi legali richiedono procedura | P0 |
 | Audit cancellazione/anonymization | PRESENTE nei servizi testati; coverage business da riesaminare | P1 |
 | Classificazione allegati per retention | PARZIALE; periodi per categoria da approvare | P0 |
 | Revoca/scadenza link pubblici contratto | PRESENTE-PARZIALE; collaudo staging e log esterni richiesti | P1 |
 
-Il job globale resta intenzionalmente disabilitato con `PRIVACY_RETENTION_GLOBAL_ENABLED=false`. I default tecnici di 90 giorni per eventi sito, 365 per lead e 30 per payload email non costituiscono approvazione legale. Il dry-run globale va eseguito su un clone gia' migrato e redatto; la colonna `EmailQueue.payloadPurgedAt` non esiste prima della migrazione dedicata.
+La procedura per [controllo, approvazione e arresto](data-retention-deletion-policy.md) è il riferimento operativo. Nel candidato del 18 dicembre le scritture globali sono disattivate per impostazione iniziale. I 365 giorni storici delle demo valgono solo per un conteggio. Le pratiche richiedono un riesame individuale. Nessuna durata è approvata dalla semplice presenza di un valore nel software.
 
 ## 5. Done tecnico
 

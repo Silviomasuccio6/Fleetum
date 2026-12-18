@@ -138,6 +138,26 @@ export const lockReminderContext = async (
   };
 };
 
+// A failed command owns its reminder cycle until a subsequent successful
+// delivery. Never use updatedAt: redacting an old payload also updates it.
+export const automaticReminderOnHold = async (
+  tx: Prisma.TransactionClient, stoppage: ReminderStoppage
+) => Boolean(await tx.emailQueue.findFirst({
+  where: {
+    tenantId: stoppage.tenantId, type: "REMINDER_EMAIL", status: "FAILED",
+    ...(stoppage.lastReminderSentAt ? { createdAt: { gte: stoppage.lastReminderSentAt } } : {}),
+    AND: [
+      { meta: { path: ["stoppageId"], equals: stoppage.id } },
+      { OR: automaticReminderTypes.map(value => ({ meta: { path: ["reminderType"], equals: value } })) },
+      { OR: [
+        { attempts: { gte: tx.emailQueue.fields.maxAttempts } },
+        { meta: { path: ["automaticHold"], equals: true } }
+      ] }
+    ]
+  },
+  select: { id: true }
+}));
+
 export const automaticReminderIsDue = async (
   tx: Prisma.TransactionClient, stoppage: ReminderStoppage, now: Date
 ) => {
@@ -189,6 +209,8 @@ export const dispatchReminderEmail = async (
             reason = "RECIPIENT_CHANGED";
           } else if (isAutomatic && !(await automaticReminderIsDue(tx, stoppage, currentTime()))) {
             reason = "STOPPAGE_NOT_DUE";
+          } else if (isAutomatic && await automaticReminderOnHold(tx, stoppage)) {
+            reason = "AUTOMATIC_ON_HOLD";
           }
         }
       }

@@ -1654,8 +1654,9 @@ export class StoppagesController {
           await this.logEvent(req.auth!.tenantId, id, req.auth?.userId, "BULK_PRIORITY", `Priorita bulk: ${payload.priority}`);
         }
         if (payload.action === "SEND_REMINDER") {
-          await this.reminderUseCase.manualEmail(req.auth!.tenantId, id, req.auth!.userId);
-          await this.logEvent(req.auth!.tenantId, id, req.auth?.userId, "BULK_REMINDER", "Reminder bulk inviato");
+          const delivery = await this.reminderUseCase.manualEmail(req.auth!.tenantId, id, req.auth!.userId);
+          await this.logEvent(req.auth!.tenantId, id, req.auth?.userId, "BULK_REMINDER",
+            delivery.success ? "Sollecito inviato" : "Sollecito in attesa di invio");
         }
         results.push({ id, ok: true });
       } catch (error) {

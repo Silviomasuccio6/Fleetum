@@ -58,20 +58,26 @@ La procedura globale può ancora rimuovere eventi e oscurare il contenuto delle 
 
 Per la posta ricevuta e inviata verificare anche la singola conversazione. La recuperabilità dopo la rimozione dal cestino è diversa dalla frequenza di pulizia della cartella. Per la conservazione separata del fornitore di invio vedere il [registro](dpa-fornitori.md).
 
-L'anteprima globale si esegue con `npm run privacy:retention:dry-run -w backend -- --global`. Usarla esclusivamente in un ambiente di verifica isolato. Restituisce solo policy, date limite e conteggi aggregati, senza contenuti personali.
+### Controllo degli archivi dal 18 dicembre 2026
 
-### Verifica prima di applicare i termini
+Il candidato distingue il lavoro per singola azienda dai tre archivi trasversali. La procedura per azienda mantiene le proprie regole su sessioni, inviti, recupero e file già eliminati. Il solo successo di tale procedura non attesta la pulizia delle comunicazioni.
 
-La pulizia di inviti, recuperi e sessioni per singola azienda è indipendente dal trattamento globale di eventi e messaggi. Un’esecuzione riuscita della prima non prova il funzionamento del secondo. Non trasformare i valori iniziali in scadenze garantite. Tenere separati i tempi di Resend, della casella, del server, degli archivi e delle copie.
+| Selettore | Dati e scadenza | Cosa resta |
+|---|---|---|
+| `events` | Rimuove eventi del sito con data di creazione strettamente precedente alla soglia. Valore iniziale di 90 giorni. | Richieste demo, account e ricevute rimangono invariati. |
+| `queue` | Oscura copie di email concluse con successo o fallimento definitivo oltre 30 giorni dall’ultimo aggiornamento, salvo diversa configurazione. | Restano stato, date, tentativi e riferimenti tecnici ammessi, compresa la sospensione dei solleciti. Sono esclusi messaggi in attesa, in elaborazione o già oscurati. |
+| `failedReminders` | Oscura destinatario, oggetto, corpo ed errore nello storico dei soli solleciti email automatici falliti, oltre il termine esplicito dalla data del tentativo. | Restano relazione al fermo, tipo, esito e data. Esclusi solleciti manuali e riusciti. La coda richiede il selettore separato. |
 
-1. Far motivare al titolare durata, eccezioni e riferimenti da mantenere. Annotare revisione del codice, interruttori effettivi, fuso orario ed esito per singolo archivio, senza copiare messaggi o recapiti.
-2. In un ambiente isolato verificare separatamente conteggi oltre soglia, contatti protetti e invii in elaborazione. Provare anche un aggiornamento concorrente, la seconda esecuzione e il ripristino su copie fittizie.
-3. Il gruppo di 100 messaggi limita la singola transazione. Una sola esecuzione può trattare tutti i gruppi e rimuovere prima gli eventi. Stimare il carico, provare un limite per esecuzione e stabilire come interrompere il lavoro prima di proporre l’attivazione.
-4. Far approvare separatamente intervento sui dati, verifica finale e testo pubblico. Una modifica dell’informativa non fa partire la pulizia. Solo dopo un ciclo osservato e il controllo delle eccezioni si può attestare un termine effettivo.
+1. Far motivare al titolare durata, eccezioni e riferimenti da mantenere per ogni archivio. In presenza di un vincolo su righe altrimenti idonee tenere sospeso l’intero archivio interessato fino alla sua gestione. Non sono previste eccezioni legali automatiche per singola riga.
+2. In una copia isolata con soli dati sintetici, `npm run privacy:retention:dry-run -w backend -- --global` mostra conteggi, criteri, soglie, stato e limite. Se manca un termine per lo storico dei solleciti, la relativa quantità non è calcolata. Il conteggio per creazione delle demo è soltanto indicativo. Verificare anche la sospensione dei [solleciti](../deployment/reminder-email-security-20260930.md).
+3. Configurazione iniziale senza scritture trasversali. La pianificazione richiede sia `PRIVACY_RETENTION_CRON_ENABLED` sia `PRIVACY_RETENTION_GLOBAL_ENABLED`, oltre alla lista esplicita `PRIVACY_RETENTION_TARGETS` separata da virgole. Il solo interruttore globale senza selezione segnala un errore e non tratta questi archivi. `failedReminders` richiede anche `PRIVACY_RETENTION_FAILED_REMINDER_DAYS` da 1 a 3650, senza durata predefinita. Il comando manuale globale in scrittura richiede un solo `--target` esplicito. Non usarlo per una verifica.
+4. Ogni esecuzione applica al massimo `PRIVACY_RETENTION_BATCH_SIZE` righe **per archivio** da 1 a 1000, con valore iniziale 500. Un lotto è una transazione. Due processi concorrenti sullo stesso archivio usano un blocco PostgreSQL. Quello che lo trova occupato salta il lotto. Chiamate successive distinte possono avanzare ulteriormente. Programmare un solo responsabile dell’esecuzione. Il fallimento di un archivio non annulla un altro già concluso.
+5. Con il processo per azienda attivo, controllare nel riepilogo `global.archives`, `global.remaining`, `globalFailed` e `tenantsFailed`. Le quantità residue sono aggregate anche quando le scritture globali sono disabilitate. `executed: false` indica un blocco occupato, `more: true` segnala altri candidati alla selezione. Verificare i conteggi finali anche in presenza di modifiche concorrenti. Nessuna trasmissione al servizio email.
+6. Prima di attivare un archivio verificare backup e recupero isolato, gestione delle eccezioni, limiti, carico e capacità di assorbire i nuovi ingressi. Ripetere le verifiche di interruzione, ripresa e idempotenza. Il primo recupero dell’arretrato richiede un piano distinto. Autorizzare separatamente il trattamento e aggiornare le informative sulla base dei cicli osservati, incluse le altre copie.
 
-## Ritorno a una versione precedente
+## Arresto e ritorno alla versione precedente
 
-Questo candidato non introduce migrazioni né cambia la pianificazione. Prima di tornare a una versione in cui il processo globale poteva cancellare le demo per anzianità, mantenerlo sospeso e controllare anche le esecuzioni esterne. Verificare sito, app e API della stessa edizione, inclusi rifiuti, ricevute pregresse e richieste in corso. Non riscrivere le ricevute precedenti.
+Questo candidato non introduce migrazioni. Per fermare i successivi lotti trasversali disabilitare l’interruttore globale nella procedura autorizzata, controllare i processi esterni e verificare la configurazione effettiva di ogni istanza. Un lotto già concluso rimane applicato. Prima di ripristinare il codice precedente mantenere disabilitate le scritture globali perché la versione storica poteva cancellare le demo per anzianità. Un ritorno di versione non recupera i dati rimossi. Ripristinare solo da una copia autorizzata in isolamento, riapplicando le decisioni già prese prima dell’eventuale riapertura. Verificare l’allineamento di sito, app e API, compresi rifiuti, ricevute pregresse e richieste in corso.
 
 ## Migrazione storica della coda email
 

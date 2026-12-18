@@ -73,14 +73,12 @@ test("global retention preview reports only aggregate candidates and configurabl
   assert.equal(JSON.stringify(result).includes("example.com"), false);
 });
 
-test("global retention never deletes demo leads and purges only eligible events and terminal emails", async () => {
-  (prisma.websiteEvent as any).count = async () => 2;
-  (prisma.demoLead as any).count = async () => 1;
-  (prisma.emailQueue as any).count = async () => 1;
+test("queue retention rechecks eligibility and leaves other archives untouched", async () => {
+  const snapshot = new Date("2025-01-01T00:00:00.000Z");
   (prisma.emailQueue as any).findMany = async (input: any) => {
     assert.equal(input.where.payloadPurgedAt, null);
     return [{
-      id: "email_1",
+      id: "email_1", updatedAt: snapshot,
       meta: {
         tenantId: "tenant_a",
         contractId: "contract_1",
@@ -95,9 +93,11 @@ test("global retention never deletes demo leads and purges only eligible events 
 
   const emailUpdates: any[] = [];
   (prisma as any).$transaction = async (callback: any) => callback({
-    websiteEvent: { deleteMany: async () => ({ count: 2 }) },
+    $queryRaw: async () => [{ acquired: true }],
+    websiteEvent: { deleteMany: async () => assert.fail("Unselected archive") },
     demoLead: { deleteMany: async () => assert.fail("Demo leads require individual review") },
     emailQueue: {
+      findMany: prisma.emailQueue.findMany,
       updateMany: async (input: any) => {
         emailUpdates.push(input);
         return { count: 1 };
@@ -106,18 +106,18 @@ test("global retention never deletes demo leads and purges only eligible events 
   });
 
   const result = await new PrivacyComplianceService().runGlobalRetention({
-    confirmation: "RUN_GLOBAL_RETENTION",
+    confirmation: "RUN_GLOBAL_RETENTION", target: "queue",
     websiteEventRetentionDays: 45,
     demoLeadRetentionDays: 180,
     emailQueuePayloadRetentionDays: 14
   });
 
   assert.equal(result.executed, true);
-  assert.deepEqual(result.deleted, { websiteEvents: 2, demoLeads: 0 });
-  assert.deepEqual(result.purged, { emailQueuePayloads: 1 });
+  assert.deepEqual(result.deleted, { websiteEvents: 0, demoLeads: 0 });
+  assert.deepEqual(result.purged, { emailQueuePayloads: 1, failedReminders: 0 });
   assert.equal(emailUpdates.length, 1);
   assert.deepEqual(emailUpdates[0].where, {
-    id: "email_1", payloadPurgedAt: null, status: { in: ["SENT", "FAILED"] },
+    id: "email_1", AND: { updatedAt: snapshot }, payloadPurgedAt: null, status: { in: ["SENT", "FAILED"] },
     processingToken: null, updatedAt: { lt: new Date(result.cutoffs.emailQueuePayloadCutoff) }
   });
   assert.equal(emailUpdates[0].data.recipient, "[redacted]");
