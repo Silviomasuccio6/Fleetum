@@ -365,7 +365,7 @@ test("both first-layer notices link to the current edition with practical retent
   const page = await readFile(routeHtml("privacy"), "utf8");
   const cookie = await readFile(routeHtml("cookie"), "utf8");
   for (const html of [page, cookie]) {
-    assert.match(html, /Versione 2026-12-17/);
+    assert.match(html, /Versione 2026-12-18/);
     assert.match(html, /mailto:info@fleetum.it/);
     assert.match(html, /Silvio Masuccio/);
   }
@@ -383,8 +383,11 @@ test("both first-layer notices link to the current edition with practical retent
   assert.match(cookie, /180 giorni/);
   assert.match(cookie, /90 giorni/);
   assert.match(page, /Alcune copie sono conservate oltre i 30 giorni/);
-  assert.match(page, /La pulizia automatica della coda è disattivata/);
-  assert.match(cookie, /La cancellazione automatica degli eventi è disattivata/);
+  assert.match(page, /30 giorni dall’ultimo aggiornamento/);
+  assert.match(cookie, /90 giorni dalla registrazione/);
   assert.match(cookie, /oltre i 90 giorni/);
+  assert.match(page, /30 giorni dal tentativo/);
+  assert.match(page, /solleciti automatici falliti/);
+  assert.doesNotMatch(page + cookie, /automatica (della coda|degli eventi) è disattivata/);
   assert.match(page, /Alcune richieste precedenti possono includere/);
 });

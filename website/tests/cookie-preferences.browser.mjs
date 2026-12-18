@@ -191,7 +191,7 @@ test("closing uses only necessary storage; consent and withdrawal cover all open
   const initial = await snapshot(b);
   assert.ok(initial.visitor && initial.session && initial.campaign);
   await expect.poll(() => events.some(event => event.path.startsWith("/prezzi"))).toBe(true);
-  assert.ok(events.every(event => event.consentVersion === "2026-12-17"));
+  assert.ok(events.every(event => event.consentVersion === "2026-12-18"));
   await handle(b).click();
   assert.equal(await statistics(b).isChecked(), true);
   await statistics(b).uncheck();
@@ -252,7 +252,7 @@ test("legacy refusals persist; corrupt or old grants, blocked storage and DNT fa
         sessionStorage.setItem(campaign, '{"utmCampaign":"old"}');
         if (mode === "dnt") Object.defineProperty(navigator, "doNotTrack", { value: "1" });
         if (mode === "expired" || mode === "future") localStorage.setItem(preference, JSON.stringify({
-          necessary: true, analytics: true, marketing: false, version: "2026-12-17",
+          necessary: true, analytics: true, marketing: false, version: "2026-12-18",
           updatedAt: new Date(Date.now() + (mode === "expired" ? -181 : 1) * 86_400_000).toISOString(),
         }));
         if (mode === "old-refusal") localStorage.setItem(preference, '{"analytics":false}');
@@ -283,7 +283,7 @@ if (process.env.FLEETUM_TEST_STATISTICS_PAUSED === "1") {
     const { context, events } = await consentFixture(t);
     await context.addInitScript(([key, visitor, session, campaign]) => {
       localStorage.setItem(key, JSON.stringify({
-        version: "2026-12-17", necessary: true, analytics: true, marketing: false,
+        version: "2026-12-18", necessary: true, analytics: true, marketing: false,
         updatedAt: new Date().toISOString(),
       }));
       localStorage.setItem(visitor, "previous-fixture-visitor");
@@ -344,7 +344,7 @@ test("all plans accept a contact independently from optional statistics", async 
       }
       if (choice === "grant") {
         await expect.poll(() => events.filter(e => e.eventType === "DEMO_FORM_SUBMIT")).toEqual([{
-          eventType: "DEMO_FORM_SUBMIT", path: "/demo", consentAnalytics: true, consentVersion: "2026-12-17"
+          eventType: "DEMO_FORM_SUBMIT", path: "/demo", consentAnalytics: true, consentVersion: "2026-12-18"
         }]);
       } else {
         assert.equal(events.length, 0);

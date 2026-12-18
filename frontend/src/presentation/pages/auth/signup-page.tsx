@@ -24,7 +24,7 @@ import { getAccessDestination, getActivationPath, getCompanyOnboardingPath } fro
 
 const trackSignupEvent = (...args: Parameters<typeof trackPublicEvent>) => { try { trackPublicEvent(...args); } catch { /* Analytics must not interrupt account creation. */ } };
 
-const SIGNUP_PRIVACY_VERSION = "2026-12-17";
+const SIGNUP_PRIVACY_VERSION = "2026-12-18";
 
 const SIGNUP_STEPS = [
   {

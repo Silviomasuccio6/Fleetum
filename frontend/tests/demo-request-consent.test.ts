@@ -34,7 +34,7 @@ const schema = sourceModule(new URL("../../backend/src/interfaces/http/validator
 // Execute the real submission handler with a synthetic browser and transport.
 const submitDemo = async (analytics: boolean | undefined, doNotTrack = "0", statisticsEnabled = true, uuidAvailable = true) => {
   const consent = analytics === undefined ? {} : {
-    fleetum_cookie_consent_v1: JSON.stringify({ necessary: true, analytics, marketing: false, version: "2026-12-17", acceptedAt: new Date().toISOString() })
+    fleetum_cookie_consent_v1: JSON.stringify({ necessary: true, analytics, marketing: false, version: "2026-12-18", acceptedAt: new Date().toISOString() })
   };
   const browser = {
     location: new URL("https://fleetum.example.test/demo?utm_source=synthetic-campaign"),
@@ -106,7 +106,7 @@ const submitDemo = async (analytics: boolean | undefined, doNotTrack = "0", stat
 test("a successful demo with consent produces a separate minimal count", async () => {
   const events = await submitDemo(true);
   assert.deepEqual(events, [{
-    eventType: "DEMO_FORM_SUBMIT", path: "/demo", consentAnalytics: true, consentVersion: "2026-12-17"
+    eventType: "DEMO_FORM_SUBMIT", path: "/demo", consentAnalytics: true, consentVersion: "2026-12-18"
   }]);
 });
 

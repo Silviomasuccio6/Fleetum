@@ -286,7 +286,7 @@ describe("email command outbox atomicity", () => {
       fleetSize: "11-30",
       source: runId,
       visitorId: `${runId}-visitor`, sessionId: `${runId}-session`, utmCampaign: "synthetic", referrer: "https://example.test",
-      consentAnalytics: true, consentVersion: "2026-12-17"
+      consentAnalytics: true, consentVersion: "2026-12-18"
     };
     const request = {
       body,

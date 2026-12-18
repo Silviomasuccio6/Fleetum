@@ -4,7 +4,7 @@ export const publicNotices = {
     "eyebrow": "Privacy",
     "title": "Informativa sulla privacy",
     "intro": "Silvio Masuccio è il titolare per le visite al sito, le richieste di informazioni, la registrazione e la gestione degli accessi a Fleetum. Per domande o per esercitare i tuoi diritti puoi scrivergli direttamente.",
-    "revision": "2026-12-17",
+    "revision": "2026-12-18",
     "items": [
       [
         "Richieste di informazioni e demo",
@@ -63,7 +63,7 @@ export const publicNotices = {
       ],
       [
         "Copie dei messaggi in Fleetum",
-        "Per i messaggi inviati o per i quali l’invio si è concluso con un errore, l’obiettivo è rimuovere dalla coda il contenuto e i dati di contatto dopo 30 giorni dall’ultimo aggiornamento. La pulizia automatica della coda è disattivata. Alcune copie sono conservate oltre i 30 giorni. Non è ancora definito un termine massimo effettivo per queste copie e per i registri tecnici.",
+        "Il termine per oscurare il contenuto e i dati di contatto delle email inviate o definitivamente fallite nella coda di invio è di 30 giorni dall’ultimo aggiornamento. Nello storico dei solleciti automatici falliti, il termine per oscurare destinatario, oggetto, testo ed errore è di 30 giorni dal tentativo. Restano la data, l’esito e i riferimenti tecnici necessari per evitare invii ripetuti. La loro durata massima è in corso di definizione. La procedura prevede una pulizia per gruppi. Alcune copie sono conservate oltre i 30 giorni durante lo smaltimento dell’arretrato.",
         "coda-invio"
       ],
       [
@@ -87,7 +87,7 @@ export const publicNotices = {
     "eyebrow": "Cookie",
     "title": "Cookie e preferenze",
     "intro": "Qui puoi capire cosa viene salvato nel browser sul sito pubblico e nell’app. Puoi chiedere informazioni o registrarti anche mantenendo soltanto gli strumenti necessari.",
-    "revision": "2026-12-17",
+    "revision": "2026-12-18",
     "items": [
       [
         "La tua scelta",
@@ -121,7 +121,7 @@ export const publicNotices = {
       ],
       [
         "Eventi già ricevuti",
-        "Se il browser segnala che non vuoi essere tracciato, Fleetum tiene le statistiche spente. La revoca ferma la raccolta futura. Per gli eventi statistici sul server, l’obiettivo è cancellare ciascun evento dopo 90 giorni dalla registrazione. La cancellazione automatica degli eventi è disattivata. Alcuni eventi restano conservati oltre i 90 giorni. La durata massima effettiva è ancora da definire. Per chiarimenti o per esercitare i tuoi diritti scrivi a info@fleetum.it.",
+        "Se il browser segnala che non vuoi essere tracciato, Fleetum tiene le statistiche spente. La revoca ferma la raccolta futura. Il termine di conservazione degli eventi statistici sul server è di 90 giorni dalla registrazione. La procedura prevede la cancellazione per gruppi. Durante lo smaltimento dell’arretrato alcuni eventi restano conservati oltre i 90 giorni. Per chiarimenti o per esercitare i tuoi diritti scrivi a info@fleetum.it.",
         "eventi"
       ]
     ]

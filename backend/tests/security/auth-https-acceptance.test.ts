@@ -225,7 +225,7 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
       assert.equal(result.body.stored, false);
     }
     const result = await browser.request("/public/analytics/event", "POST", {
-      ...data, consentAnalytics: true, consentVersion: "2026-12-17"
+      ...data, consentAnalytics: true, consentVersion: "2026-12-18"
     });
     assert.equal(result.status, 202);
     assert.equal(result.body.stored, true);
@@ -236,7 +236,7 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
     const [event] = events;
     try {
       assert.equal(event.path, "/demo");
-      assert.deepEqual(event.metadata, { consentVersion: "2026-12-17" });
+      assert.deepEqual(event.metadata, { consentVersion: "2026-12-18" });
       for (const key of ["visitorId", "sessionId", "referrer", "utmSource", "utmCampaign",
         "utmMedium", "utmContent", "utmTerm", "ipHash", "userAgentHash", "browser", "deviceType"] as const) {
         assert.equal(event[key], null, key);
@@ -258,27 +258,27 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
       }
     };
     for (const invalid of [
-      { privacyAccepted: { acknowledged: false, version: "2026-12-17" } },
+      { privacyAccepted: { acknowledged: false, version: "2026-12-18" } },
       { privacyAccepted: { acknowledged: true, version: "2099-01-01" } },
       { privacyAccepted: { acknowledged: true, version: "2026-12-13" } },
       { privacyAccepted: { acknowledged: true, version: "2026-12-14" } },
-      { privacyAccepted: { acknowledged: true, version: "2026-12-17" }, privacyNoticeVersion: "2026-12-17" },
+      { privacyAccepted: { acknowledged: true, version: "2026-12-18" }, privacyNoticeVersion: "2026-12-18" },
       { privacyNoticeVersion: "2099-01-01", privacyAccepted: true },
-      { privacyNoticeVersion: "2026-12-17", privacyAccepted: false }
+      { privacyNoticeVersion: "2026-12-18", privacyAccepted: false }
     ]) {
       const result = await browser.request("/auth/signup", "POST", { ...payload, ...invalid });
       assert.equal(result.status, 422);
       assert.equal(await prisma.user.count({ where: { email } }), 0);
     }
     const created = await browser.request("/auth/signup", "POST", {
-      ...payload, privacyAccepted: { acknowledged: true, version: "2026-12-17" }
+      ...payload, privacyAccepted: { acknowledged: true, version: "2026-12-18" }
     });
     assert.equal(created.status, 201);
     tenantIds.push(created.body.tenantId);
     const where = { tenantId: created.body.tenantId, userId: created.body.user.id };
     const receipts = await prisma.privacyAcceptance.findMany({ where, include: { notice: true } });
     assert.equal(receipts.length, 1);
-    assert.equal(receipts[0].version, "signup-2026-12-17");
+    assert.equal(receipts[0].version, "signup-2026-12-18");
     assert.equal(receipts[0].notice.isActive, false);
     assert.equal(receipts[0].source, "signup");
     assert.equal(receipts[0].ipAddress, null);

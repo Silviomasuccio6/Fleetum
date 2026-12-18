@@ -4,7 +4,7 @@ Stato: BOZZA TECNICA DA VALIDARE
 
 Referenti proposti per la verifica · titolare, consulente privacy e responsabile tecnico
 
-Ultimo aggiornamento 2026-12-17
+Ultimo aggiornamento 2026-12-18
 
 ## 1. Obiettivo
 
@@ -59,6 +59,8 @@ La procedura globale può ancora rimuovere eventi e oscurare il contenuto delle 
 Per la posta ricevuta e inviata verificare anche la singola conversazione. La recuperabilità dopo la rimozione dal cestino è diversa dalla frequenza di pulizia della cartella. Per la conservazione separata del fornitore di invio vedere il [registro](dpa-fornitori.md).
 
 ### Controllo degli archivi dal 18 dicembre 2026
+
+Il 18 dicembre 2026 il titolare ha confermato 90 giorni per gli eventi statistici, 30 per il contenuto delle email concluse e 30 per le copie dei solleciti automatici falliti. Sono termini operativi. L’attivazione per archivio, il recupero dell’arretrato e il riscontro sul primo ciclo vanno documentati separatamente. La durata dei riferimenti tecnici residui richiede una decisione distinta.
 
 Il candidato distingue il lavoro per singola azienda dai tre archivi trasversali. La procedura per azienda mantiene le proprie regole su sessioni, inviti, recupero e file già eliminati. Il solo successo di tale procedura non attesta la pulizia delle comunicazioni.
 

@@ -18,8 +18,8 @@ const optionalCleanText = (max: number) =>
 
 const emptyToUndefined = (value: unknown) => (typeof value === "string" && value.trim() === "" ? undefined : value);
 
-const currentConsentVersion = "2026-12-17";
-const analyticsConsentVersion = z.enum(["2026-12-13", "2026-12-14", "2026-12-16", currentConsentVersion]).optional();
+const currentConsentVersion = "2026-12-18";
+const analyticsConsentVersion = z.enum(["2026-12-13", "2026-12-14", "2026-12-16", "2026-12-17", currentConsentVersion]).optional();
 
 // Only the current, affirmative choice permits an analytics event.
 function enforceConsent<T extends { consentAnalytics: boolean; consentVersion?: string }>(input: T): T {

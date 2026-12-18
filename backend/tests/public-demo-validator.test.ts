@@ -37,7 +37,7 @@ test("public demo request ignores tracking even with an explicit grant", () => {
     companyName: "Autonoleggio Demo",
     fullName: "Mario Rossi",
     email: "mario.rossi@example.com",
-    consentAnalytics: true, consentVersion: "2026-12-17"
+    consentAnalytics: true, consentVersion: "2026-12-18"
   });
 
   assert.equal(parsed.consentAnalytics, false);
@@ -57,7 +57,7 @@ test("public demo request rejects invalid email and unsafe oversize payload", ()
 test("public analytics event accepts privacy-safe attribution fields", () => {
   const parsed = publicAnalyticsEventSchema.parse({
     eventType: "CTA_CLICK",
-    consentVersion: "2026-12-17",
+    consentVersion: "2026-12-18",
     path: "/prezzi",
     referrer: "https://google.com",
     visitorId: "visitor-12345678",
@@ -77,7 +77,7 @@ test("public analytics event accepts privacy-safe attribution fields", () => {
   });
 
   assert.equal(parsed.consentAnalytics, true);
-  assert.equal(parsed.consentVersion, "2026-12-17");
+  assert.equal(parsed.consentVersion, "2026-12-18");
   assert.equal(parsed.utmContent, "hero");
   assert.equal(parsed.visitorId, "visitor-12345678");
 });

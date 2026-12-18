@@ -15,7 +15,7 @@ const baseRequest = {
   sessionId: "session-12345678"
 };
 
-for (const consentVersion of [undefined, "2026-12-13", "2026-12-14", "2026-12-16", "2026-12-17", "unknown"]) {
+for (const consentVersion of [undefined, "2026-12-13", "2026-12-14", "2026-12-16", "2026-12-17", "2026-12-18", "unknown"]) {
   test(`demo excludes visit data for consent version ${consentVersion}`, () => {
     const input = publicDemoRequestSchema.parse({
       ...baseRequest, consentAnalytics: true, consentVersion, utmSource: "example",

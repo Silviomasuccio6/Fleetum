@@ -62,7 +62,7 @@ test('signup sends the displayed account notice edition only on final acknowledg
  const submitting = h.functions.onSubmit(submit());
  assert.equal(h.pending.length, 1);
  assert.equal(h.pending[0].args[0].privacyAccepted.acknowledged, true);
- assert.equal(h.pending[0].args[0].privacyAccepted.version, '2026-12-17');
+ assert.equal(h.pending[0].args[0].privacyAccepted.version, '2026-12-18');
  assert.equal(h.pending[0].args[0].privacyNoticeVersion, undefined);
  h.pending[0].reject(Error('Synthetic unavailable'));
  await submitting;
