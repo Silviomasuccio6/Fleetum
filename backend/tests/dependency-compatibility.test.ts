@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import ExcelJS from "exceljs";
 import { parse as parseCsv } from "csv-parse/sync";
@@ -19,6 +22,24 @@ test("ExcelJS still exports and reloads synthetic workbooks through the actual i
   const result = await parseImportFile(Buffer.from(await workbook.xlsx.writeBuffer()));
   assert.deepEqual(result.headers, ["targa", "marca", "modello"]);
   assert.deepEqual(result.rows, [{ targa: "SYNTHETIC-02", marca: "Demo", modello: "Example" }]);
+});
+
+test("the streaming ExcelJS writer produces a readable archive with only the requested rows", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "fleetum-xlsx-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const filename = join(dir, "flotta.xlsx");
+  const writer = new ExcelJS.stream.xlsx.WorkbookWriter({ filename, useSharedStrings: true });
+  const sheet = writer.addWorksheet("Flotta");
+  sheet.addRow(["targa", "marca", "modello"]).commit();
+  sheet.addRow(["QA-01", "Demo", "Città"]).commit();
+  sheet.addRow(["QA-02", "Demo", "Test & Prova"]).commit();
+  await writer.commit();
+
+  const result = await parseImportFile(await readFile(filename));
+  assert.deepEqual(result.rows, [
+    { targa: "QA-01", marca: "Demo", modello: "Città" },
+    { targa: "QA-02", marca: "Demo", modello: "Test & Prova" }
+  ]);
 });
 
 test("duplicate CSV prototype headers remain own properties and cannot replace record prototypes", () => {
