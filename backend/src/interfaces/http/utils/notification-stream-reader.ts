@@ -38,7 +38,7 @@ export const notificationStreamReader = (req: Request, res: Response, service: N
   };
   return async () => {
     const scope = await authorize();
-    const read = () => service.inbox(initialAuth.tenantId);
+    const read = () => service.inbox(initialAuth.tenantId, initialAuth.userId);
     const data = await (scope ? runWithSiteAccess(scope,read) : read());
     // Discard a result if the session, permissions, site or license changed
     // while the query was in flight. Already delivered data cannot be recalled.

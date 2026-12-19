@@ -63,6 +63,19 @@ test('read-only calendar role cannot create custom events',async()=>{const h=har
 
 test('operations headings, roles, deadlines and accessible record names translate without changing the plate',()=>{for(const text of ['Registro fermi','Cerca un fermo','Stato del fermo','Modifiche non salvate','Soglie di avviso','Preavviso manutenzione · km','Note operative','Il tuo ruolo non consente l’accesso ai fermi.'])assert.notEqual(translateText(text,'en'),text,text);const label='Apri fermo QA101AA';assert.equal(translateText(label,'en'),'Open downtime record QA101AA');assert.equal(reverseTranslateText('Open downtime record QA101AA'),label);assert.equal(translateText('Fra 10 giorni','en'),'In 10 days')});
 
+test("calendar reminders keep their vehicle and Italian time across language changes", () => {
+  for (const [it,en] of [
+    ["QA101AA · Promemoria calendario","QA101AA · Calendar reminder"],
+    ["Programmare tagliando · 19/12/2026, 08:30","Schedule service · 19/12/2026, 08:30"],
+    ["Programmare revisione · 19/12/2026, 10:30","Schedule inspection · 19/12/2026, 10:30"],
+    ["Per le scadenze che aggiungi al calendario riceverai un promemoria su Fleetum e via email un’ora prima.",
+      "For deadlines you add to the calendar, Fleetum will remind you in the app and by email one hour in advance."]
+  ]) {
+    assert.equal(translateText(it,"en"),en);
+    assert.equal(reverseTranslateText(en),it);
+  }
+});
+
 test("calendar labels and month names translate in both directions",()=>{assert.equal(translateText("Aperto","en"),"Open");assert.equal(translateText("LUN","en"),"MON");assert.equal(translateText("Ottobre 2026","en"),"October 2026");assert.equal(reverseTranslateText("October 2026"),"ottobre 2026");assert.equal(translateText("B07 ottobre intervention","en"),"B07 ottobre intervention")});
 
 test('changing calendar filters does not unlock a pending mutation',async()=>{const filters={search:'old',status:'',siteId:'',workshopId:''};const h=harness('calendar',['*'],{},filters);const first=h.functions.addEvent({title:'First',date:'2026-10-24',start:'10:00',end:'11:00'});filters.search='new';h.render();h.effects.find((e:any)=>e.deps.includes(JSON.stringify(filters))).fn();const second=h.functions.addEvent({title:'Duplicate'});assert.equal(h.pending.length,1);assert.equal(await second,null);h.pending[0].resolve({data:{id:'one',start:'2026-10-24T10:00:00Z',end:'2026-10-24T11:00:00Z'}});await first});

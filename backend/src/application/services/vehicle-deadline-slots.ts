@@ -42,3 +42,14 @@ export function createDeadlineScheduler(now: Date, reserved: Date[] = []) {
     }
   };
 }
+
+export function extractAutoDeadlineMarker(description: string | null | undefined) {
+  const value = String(description ?? "");
+  const match = value.match(/\[\[AUTO_(?:SCADENZA|VEICOLO)\|(KM|REVISION)\|([a-zA-Z0-9_\-]+)\]\]/);
+  if (!match) return null;
+  return {
+    kind: match[1] as "KM" | "REVISION",
+    vehicleId: match[2],
+    marker: match[0]
+  };
+}

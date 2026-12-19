@@ -8,13 +8,14 @@ export class NotificationsService {
     return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
   }
 
-  async inbox(tenantId: string) {
+  async inbox(tenantId: string, userId: string) {
     const now = new Date();
-    const [openStoppages, failedReminders, invitedUsers, vehicleDeadlineCandidates] = await Promise.all([
+    const [openStoppages, failedReminders, invitedUsers, vehicleDeadlineCandidates, reminders] = await Promise.all([
       this.repository.listOpenStoppages(tenantId, 30),
       this.repository.listFailedReminders(tenantId, 20),
       this.repository.listInvitedUsers(tenantId, 20),
-      this.repository.listVehicleDeadlineCandidates(tenantId, 200)
+      this.repository.listVehicleDeadlineCandidates(tenantId, 200),
+      this.repository.listDueVehicleReminders(tenantId, userId, now)
     ]);
 
     const stoppageItems = openStoppages
@@ -54,6 +55,13 @@ export class NotificationsService {
     const kmWarning = 1000;
     const revisionWarningDays = 30;
 
+    // A vehicle can need both an inspection and maintenance. Only replace
+    // the warning for the activity that actually has a reminder right now.
+    const scheduledKm = new Set(reminders.filter(r => r.kind === "KM").map(r => r.vehicleId));
+    const scheduledRevision = new Set(reminders.filter(r => r.kind === "REVISION").map(r => r.vehicleId));
+    const calendarItems = reminders.map(({ id, title, description, createdAt }) => ({
+      id, title, description, createdAt, type: "VEHICLE_CALENDAR_REMINDER", severity: "MEDIUM"
+    }));
     const deadlineItems = vehicleDeadlineCandidates
       .map((vehicle) => {
         const baselineKm = typeof vehicle.maintenances[0]?.kmAtService === "number" ? vehicle.maintenances[0]!.kmAtService : null;
@@ -61,14 +69,14 @@ export class NotificationsService {
         const intervalKm = typeof vehicle.maintenanceIntervalKm === "number" ? vehicle.maintenanceIntervalKm : null;
 
         let remainingKm: number | null = null;
-        if (currentKm !== null && intervalKm !== null) {
+        if (!scheduledKm.has(vehicle.id) && currentKm !== null && intervalKm !== null) {
           const driven = baselineKm !== null && currentKm >= baselineKm ? currentKm - baselineKm : ((currentKm % intervalKm) + intervalKm) % intervalKm;
           remainingKm = intervalKm - driven;
         }
         const dueByKm = remainingKm !== null ? remainingKm <= 0 : false;
         const dueSoonByKm = remainingKm !== null ? remainingKm > 0 && remainingKm <= kmWarning : false;
 
-        const revisionStart = vehicle.revisionDueAt ? this.startOfDay(vehicle.revisionDueAt) : null;
+        const revisionStart = !scheduledRevision.has(vehicle.id) && vehicle.revisionDueAt ? this.startOfDay(vehicle.revisionDueAt) : null;
         const daysToRevision = revisionStart ? Math.ceil((revisionStart.getTime() - today.getTime()) / 86400000) : null;
         const dueByRevision = daysToRevision !== null ? daysToRevision <= 0 : false;
         const dueSoonByRevision = daysToRevision !== null ? daysToRevision > 0 && daysToRevision <= revisionWarningDays : false;
@@ -112,8 +120,9 @@ export class NotificationsService {
       })
       .filter(Boolean);
 
-    return [...stoppageItems, ...reminderItems, ...inviteItems, ...deadlineItems]
-      .sort((a: any, b: any) => Number(new Date(b.createdAt)) - Number(new Date(a.createdAt)))
-      .slice(0, 50);
+    const ordinary = [...stoppageItems, ...reminderItems, ...inviteItems, ...deadlineItems]
+      .sort((a: any, b: any) => Number(new Date(b.createdAt)) - Number(new Date(a.createdAt)));
+    calendarItems.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    return [...calendarItems, ...ordinary].slice(0, 50);
   }
 }
