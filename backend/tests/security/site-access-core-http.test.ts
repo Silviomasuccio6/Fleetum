@@ -169,6 +169,22 @@ describe("E02 core HTTP with freshly resolved site context on synthetic PostgreS
     const response=await fetch(base+"/master-data/vehicles/import?dryRun=false",{method:"POST",headers:{Authorization:`Bearer ${tokens.rome}`},body:allowed});assert.equal(response.status,200,await response.clone().text());assert.equal((await response.json() as any).inserted,1);
     const imported=await prisma.vehicle.findFirstOrThrow({where:{tenantId:ids.a,plate:"ALLOWED-IMPORT"}});assert.equal(imported.siteId,ids.roma);assert.equal((await call("rome",`/master-data/vehicles/${imported.id}`,{method:"DELETE"})).status,204);
   });
+  it("applies the UTC session boundary to calendar access independently of database time zone", async () => {
+    const { loadCalendarAuthority } = await import("../../src/application/services/calendar-authority-service.js");
+    const tenantId = ids.a, userId = ids.romeUser;
+    const session = await prisma.refreshSession.create({ data: {
+      tenantId, userId, tokenHash: run + "-clock", expiresAt: new Date(Date.now() + 60_000)
+    } });
+    const check = () => loadCalendarAuthority(tenantId, userId, session.id, undefined, ["vehicles:write"]);
+    try {
+      assert.equal((await check()).sessionId, session.id);
+      await prisma.refreshSession.update({ where: { id: session.id }, data: { expiresAt: new Date(Date.now() - 60_000) } });
+      await assert.rejects(check, { code: "CALENDAR_ACCESS_DENIED" });
+    } finally {
+      await prisma.refreshSession.delete({ where: { id: session.id } });
+    }
+  });
+
   it("does not erase another site deadline task when syncing the current site", async () => {
     const event=await prisma.calendarEvent.create({data:{tenantId:ids.a,userId:ids.romeUser,title:"Synthetic old task",description:`[[AUTO_VEICOLO|KM|${ids.napoliVehicle}]]`,startAt:new Date("2035-02-01"),endAt:new Date("2035-02-02"),type:"TASK"}});
     const response=await call("rome","/master-data/vehicle-deadlines/calendar-sync",{method:"POST",body:{includeSoon:false}});assert.equal(response.status,200,await response.clone().text());
