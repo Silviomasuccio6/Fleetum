@@ -23,6 +23,8 @@ export const calendarOwnerKey=(tenantId:string,userId:string)=>hash(`calendar-ow
 // no live descendant. UNION terminates corrupt cycles; ownership is checked at
 // every edge. Capability reads advance their cursor so old history is not
 // walked on every calendar-client poll.
+// Prisma stores expiry as UTC timestamp without time zone. Compare like with
+// like even on a connection whose PostgreSQL TimeZone observes DST.
 const liveSession=async(tenantId:string,userId:string,sessionId:string)=>{
   const rows=await prisma.$queryRaw<Array<{id:string}>>`
     WITH RECURSIVE chain AS (
@@ -32,7 +34,7 @@ const liveSession=async(tenantId:string,userId:string,sessionId:string)=>{
       SELECT s."id",s."replacedById",s."revokedAt",s."expiresAt" FROM "RefreshSession" s
       JOIN chain p ON p."replacedById"=s."id" AND p."revokedAt" IS NOT NULL
       WHERE s."tenantId"=${tenantId} AND s."userId"=${userId}
-    ) SELECT "id" FROM chain WHERE "revokedAt" IS NULL AND "replacedById" IS NULL AND "expiresAt">${new Date()}
+    ) SELECT "id" FROM chain WHERE "revokedAt" IS NULL AND "replacedById" IS NULL AND "expiresAt" > (statement_timestamp() AT TIME ZONE 'UTC')
   `;
   if(rows.length!==1)throw denied();return rows[0].id;
 };
