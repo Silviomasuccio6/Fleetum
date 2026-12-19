@@ -34,15 +34,15 @@ Per il sito pubblico usare solo `analytics/event` e `demo-request`. Mai chiamare
 
 | Metodo | Path | Scopo |
 |---|---|---|
-| POST | `/signup` | crea tenant e owner |
+| POST | `/signup` | registrazione chiusa. Il vecchio modulo JSON riceve 403 `INVITATION_REQUIRED`, senza nuova sessione |
 | POST | `/login` | login tenant |
-| GET | `/google` | avvio Google OAuth |
+| GET | `/google` | avvio Google OAuth solo per login di utenti già abilitati |
 | GET | `/google/callback` | callback Google OAuth |
 | GET/POST | `/apple/callback` | callback Apple OAuth |
-| GET | `/apple` | avvio Apple OAuth |
+| GET | `/apple` | avvio Apple OAuth solo per login di utenti già abilitati, se configurato |
 | POST | `/forgot-password` | invia reset password tenant |
 | POST | `/reset-password` | applica reset tenant tramite token |
-| POST | `/accept-invite` | accetta invito utente |
+| POST | `/accept-invite` | consuma un invito valido una sola volta. Account, azienda e licenza hanno stati distinti |
 | POST | `/refresh` | ruota refresh token, limiter dedicato |
 | POST | `/logout` | logout sessione corrente |
 | GET | `/me` | profilo sessione |
@@ -169,7 +169,8 @@ Prima di ogni endpoint: IP allowlist. Dopo login: Bearer Platform JWT.
 | POST | `/auth/password-reset/confirm` | conferma OTP e nuova password |
 | GET | `/overview`, `/system-health`, `/security` | controllo prodotto e sicurezza |
 | GET | `/analytics/website`, `/demo-leads` | acquisizione e sito |
-| PATCH | `/demo-leads/:id` | aggiorna lead |
+| PATCH | `/demo-leads/:id` | aggiorna il contatto. Qualificarlo non invia email |
+| POST | `/demo-leads/:id/invite` | solo Platform, primo amministratore di una nuova azienda. Richiede `confirmEmail` e contatto qualificato, non archiviato. 202 per invito accodato, 409 per conflitto o richiesta non idonea, 422 per dati non validi |
 | GET | `/tenants`, `/users`, `/events/recent` | tenant, utenti, audit |
 | GET | `/tenants/:id/profile`, `/tenants/:id/onboarding-status` | dettaglio azienda |
 | PATCH | `/tenants/:id/license`, `/tenants/:id/status` | piano e stato tenant |
@@ -185,3 +186,13 @@ Non esiste un prefisso `/v1` separato. Per evitare breaking change:
 2. mantenere compatibilita del payload frontend per una release;
 3. documentare richiesta, risposta, permesso e feature gate nello stesso PR;
 4. aggiornare test tenant isolation quando una nuova risorsa contiene `tenantId`.
+
+## Accesso su invito
+
+1. Il sito invia una richiesta. In Platform, aprire **Richieste demo** e verificare tramite un canale conosciuto che il referente possa amministrare l'azienda e che questa non esista già. Per un collaboratore di un'azienda attiva usare **Utenti** nel gestionale.
+2. Qualificare la richiesta. Scegliere **Invita amministratore**, riscrivere l'indirizzo e confermare. Un invio crea insieme azienda inattiva, licenza locale sospesa, utente invitato, collegamento di sette giorni e messaggio in coda. Nessuna prova o spesa. La richiesta mantiene lo stato commerciale scelto.
+3. **Invito creato** conferma la registrazione. Controllare separatamente il recapito. Se la risposta è incerta, rileggere il contatto e la coda. Un doppio invio non rinnova il link. Per destinatario errato, rifiuto o scadenza, sospendere l'abilitazione e coinvolgere l'assistenza. Non creare un secondo contatto per aggirare il blocco.
+4. L'invitato apre il collegamento e imposta la password. In Platform verificare il piano concordato, rendere attiva la licenza e scegliere **Riattiva cliente** quando si intende dare accesso. L'azione rapida può anche attivare una licenza sospesa. Per il pilota eseguire su dati fittizi, senza aprire Stripe.
+5. Controllare l'accesso, la presa visione richiesta dal gestionale e le sedi. Nessuna delle azioni costituisce consenso alle statistiche. Applicare la [procedura di riesame](../privacy/data-retention-deletion-policy.md).
+
+Prova sintetica in `backend/tests/security/auth-https-acceptance.test.ts` con trasporto email in memoria e database temporaneo. I vecchi collegamenti a `/signup` offrono contatto e login. Le richieste OAuth di registrazione vengono respinte, comprese quelle ancora in corso.

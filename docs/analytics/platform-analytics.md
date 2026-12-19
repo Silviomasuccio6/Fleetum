@@ -1,5 +1,7 @@
 # Fleetum Platform Analytics
 
+**Lettura durante la fase su invito.** Valutare il percorso pubblico fino alla richiesta di informazioni. Verificare a parte le richieste qualificate in Platform. Gli indicatori di registrazione autonoma, checkout e prova descritti sotto riguardano il percorso storico. Uno zero su queste voci è atteso. Evitare di collegare i dati dei contatti agli identificativi statistici. Vedere il [percorso su invito](../technical/api-catalog.md#accesso-su-invito).
+
 Fleetum Platform Analytics e' il tracking first-party usato per capire traffico, CTA, campagne UTM e funnel completo sito -> onboarding -> checkout -> trial.
 
 ## Stato implementazione
