@@ -170,7 +170,8 @@ Prima di ogni endpoint: IP allowlist. Dopo login: Bearer Platform JWT.
 | GET | `/overview`, `/system-health`, `/security` | controllo prodotto e sicurezza |
 | GET | `/analytics/website`, `/demo-leads` | acquisizione e sito |
 | PATCH | `/demo-leads/:id` | aggiorna il contatto. Qualificarlo non invia email |
-| POST | `/demo-leads/:id/invite` | solo Platform, primo amministratore di una nuova azienda. Richiede `confirmEmail` e contatto qualificato, non archiviato. 202 per invito accodato, 409 per conflitto o richiesta non idonea, 422 per dati non validi |
+| GET | `/demo-leads/:id/invite` | Solo sessione Platform. Restituisce stato, scadenza, revisione e azioni ammesse. Risposta privata senza cache, senza link o token. |
+| POST | `/demo-leads/:id/invite` | Solo Platform. Primo invito con `confirmEmail` per richiesta qualificata e non archiviata. Riemissione o revoca con lo stesso indirizzo, `operation` (`REISSUE` o `REVOKE`) e `revision` dell’ultima lettura. 202 per accodamento, 200 per revoca, 409 per conflitto o stato non ammesso, 422 per dati non validi. |
 | GET | `/tenants`, `/users`, `/events/recent` | tenant, utenti, audit |
 | GET | `/tenants/:id/profile`, `/tenants/:id/onboarding-status` | dettaglio azienda |
 | PATCH | `/tenants/:id/license`, `/tenants/:id/status` | piano e stato tenant |
@@ -191,7 +192,17 @@ Non esiste un prefisso `/v1` separato. Per evitare breaking change:
 
 1. Il sito invia una richiesta. In Platform, aprire **Richieste demo** e verificare tramite un canale conosciuto che il referente possa amministrare l'azienda e che questa non esista già. Per un collaboratore di un'azienda attiva usare **Utenti** nel gestionale.
 2. Qualificare la richiesta. Scegliere **Invita amministratore**, riscrivere l'indirizzo e confermare. Un invio crea insieme azienda inattiva, licenza locale sospesa, utente invitato, collegamento di sette giorni e messaggio in coda. Nessuna prova o spesa. La richiesta mantiene lo stato commerciale scelto.
-3. **Invito creato** conferma la registrazione. Controllare separatamente il recapito. Se la risposta è incerta, rileggere il contatto e la coda. Un doppio invio non rinnova il link. Per destinatario errato, rifiuto o scadenza, sospendere l'abilitazione e coinvolgere l'assistenza. Non creare un secondo contatto per aggirare il blocco.
+3. In **Richieste demo** scegliere **Gestisci invito**. Se una risposta è incerta, chiudere la scheda e riaprire i dettagli per leggere lo stato prima di decidere. Una revisione superata richiede una nuova lettura. Ogni azione richiede di riscrivere il recapito.
+
+   | Esito | Azione |
+   |---|---|
+   | In coda | Attendere il tentativo già previsto. Per un destinatario errato intervenire subito con la revoca. |
+   | Email accettata dal servizio | Verificare anche la consegna in casella per un test. Finché il link è valido, nessuna riemissione. |
+   | Invio fallito o link scaduto | Verificare identità e recapito. **Riemetti invito** disattiva il link precedente e accoda un nuovo invito valido sette giorni per lo stesso utente e la stessa azienda. L’operazione richiede richiesta qualificata, azienda inattiva, licenza locale sospesa, amministratore ancora invitato e messaggio non in elaborazione. |
+   | Indirizzo errato o richiesta ritirata | Per un invito ancora aperto scegliere **Revoca invito** e confermare. Il link perde validità anche se l’email è già partita. La revoca è definitiva. Mantenere l’azienda inattiva e inoltrare all’assistenza l’eventuale rettifica o segnalazione di recapito improprio. |
+   | Revocato, stato non ricostruibile o richiesta assente dall’elenco delle ultime 100 | Verificare con assistenza usando solo il riferimento interno. Escludere duplicazioni di account e richieste. Se il link non è certamente disattivato, chiedere un controllo tecnico urgente. |
+   | Accettato | Nessuna ulteriore modifica dell’invito. In caso di contestazione mantenere sospesa l’abilitazione e verificare separatamente gli accessi. |
+
 4. L'invitato apre il collegamento e imposta la password. In Platform verificare il piano concordato, rendere attiva la licenza e scegliere **Riattiva cliente** quando si intende dare accesso. L'azione rapida può anche attivare una licenza sospesa. Per il pilota eseguire su dati fittizi, senza aprire Stripe.
 5. Controllare l'accesso, la presa visione richiesta dal gestionale e le sedi. Nessuna delle azioni costituisce consenso alle statistiche. Applicare la [procedura di riesame](../privacy/data-retention-deletion-policy.md).
 

@@ -79,6 +79,14 @@ export const updateDemoLeadSchema = z.object({
 
 export const demoLeadIdSchema = z.string().trim().min(1).max(120).regex(/^[a-zA-Z0-9_-]+$/);
 
-export const inviteOwnerSchema = z.object({
+const firstOwnerInvite = z.object({
   confirmEmail: z.string().trim().email().max(320)
 }).strict();
+
+export const inviteOwnerSchema = z.union([
+  firstOwnerInvite,
+  firstOwnerInvite.extend({
+    operation: z.enum(["REISSUE", "REVOKE"]),
+    revision: demoLeadIdSchema
+  }).strict()
+]);

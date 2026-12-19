@@ -1,4 +1,4 @@
-import { inviteCompanyOwner } from "../../../application/services/platform-owner-invitation.js";
+import { inviteCompanyOwner, inspectOwnerInvitation, manageOwnerInvitation } from "../../../application/services/platform-owner-invitation.js";
 import { Request, Response } from "express";
 import { PlatformSessionService, platformSessionService } from "../../../application/services/platform-session-service.js";
 import { PlatformAdminService } from "../../../application/services/platform-admin-service.js";
@@ -142,9 +142,20 @@ export class PlatformAdminController {
     res.json(result);
   };
 
+  ownerInvitation = async (req: Request, res: Response) => {
+    res.set("Cache-Control", "private, no-store");
+    res.json(await inspectOwnerInvitation(demoLeadIdSchema.parse(req.params.id)));
+  };
+
   inviteOwner = async (req: Request, res: Response) => {
     const id = demoLeadIdSchema.parse(req.params.id);
-    const { confirmEmail } = inviteOwnerSchema.parse(req.body);
+    const input = inviteOwnerSchema.parse(req.body);
+    if ("operation" in input) {
+      const result = await manageOwnerInvitation(id, input, req.auth!.userId);
+      res.status(input.operation === "REVOKE" ? 200 : 202).json(result);
+      return;
+    }
+    const { confirmEmail } = input;
     const result = await inviteCompanyOwner(id, confirmEmail, req.auth!.userId);
     res.status(202).json(result);
   };

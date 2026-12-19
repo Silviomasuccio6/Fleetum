@@ -28,6 +28,7 @@ import {
   LicenseStatus,
   PlatformDashboardLiveMetrics,
   PlatformDemoLead,
+  OwnerInvitation,
   PlatformInvoice,
   PlatformOverview,
   platformAdminUseCases,
@@ -284,6 +285,16 @@ const invoiceStatusVariant = (status: PlatformInvoice["status"]) => {
   return "secondary" as const;
 };
 
+const invitationLabels: Record<OwnerInvitation["state"], string> = {
+  PENDING: "Invito in coda. Attendi l’esito dell’invio.",
+  SENT: "Email accettata dal servizio di invio. La consegna in casella va verificata.",
+  FAILED: "Invio non riuscito. Verifica l’indirizzo prima di riprovare.",
+  EXPIRED: "Il collegamento è scaduto.",
+  ACCEPTED: "Invito accettato. Verifica azienda e licenza prima di abilitare l’accesso.",
+  REVOKED: "Invito revocato. Il collegamento non è più valido.",
+  UNAVAILABLE: "Verifica con l’assistenza lo stato di questo invito."
+};
+
 const leadStatusLabel = (status: PlatformDemoLead["status"]) => {
   if (status === "NEW") return "Nuovo";
   if (status === "CONTACTED") return "Contattato";
@@ -348,7 +359,12 @@ export const PlatformAdminPage = () => {
   const [events, setEvents] = useState<EventRow[]>([]);
   const [overview, setOverview] = useState<PlatformOverview | null>(null);
   const [websiteAnalytics, setWebsiteAnalytics] = useState<PlatformWebsiteAnalytics | null>(null);
-  const [ownerInvite, setOwnerInvite] = useState<PlatformDemoLead | null>(null);
+  const [ownerInvite, setOwnerInvite] = useState<(PlatformDemoLead & {
+    detail?: OwnerInvitation; operation?: "REISSUE" | "REVOKE"
+  }) | null>(null);
+  const inviteTitle = ownerInvite?.operation === "REISSUE" ? "Riemetti invito"
+    : ownerInvite?.operation === "REVOKE" ? "Revoca invito"
+    : ownerInvite?.detail ? "Dettagli invito" : "Invita amministratore";
   const [inviteError, setInviteError] = useState("");
   const [demoLeads, setDemoLeads] = useState<PlatformDemoLead[]>([]);
   const [systemHealth, setSystemHealth] = useState<PlatformSystemHealth | null>(null);
@@ -860,9 +876,26 @@ export const PlatformAdminPage = () => {
     }
   };
 
+  const inspectInvitation = async (lead: PlatformDemoLead) => {
+    const key = `lead:${lead.id}`;
+    if (operationLocks.current.has(key)) return;
+    operationLocks.current.add(key);
+    setPendingOperations(old => ({ ...old, [key]: true }));
+    try {
+      const detail = await platformAdminUseCases.inspectOwnerInvitation(lead.id);
+      setInviteError("");
+      setOwnerInvite(current => current ?? { ...lead, detail });
+    } catch (error) {
+      if (!handlePlatformAuthError(error)) snackbar.error((error as Error).message);
+    } finally {
+      operationLocks.current.delete(key);
+      setPendingOperations(old => ({ ...old, [key]: false }));
+    }
+  };
+
   const inviteOwner = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!ownerInvite) return;
+    if (!ownerInvite || (ownerInvite.ownerInvitationIssued && !ownerInvite.operation)) return;
     const key = `lead:${ownerInvite.id}`;
     if (operationLocks.current.has(key)) return;
     const email = String(new FormData(event.currentTarget).get("confirmEmail") ?? "").trim();
@@ -874,10 +907,14 @@ export const PlatformAdminPage = () => {
     setPendingOperations(old => ({ ...old, [key]: true }));
     setInviteError("");
     try {
-      await platformAdminUseCases.inviteCompanyOwner(ownerInvite.id, email);
+      const change = ownerInvite.operation && ownerInvite.detail
+        ? { operation: ownerInvite.operation, revision: ownerInvite.detail.revision } : undefined;
+      await platformAdminUseCases.inviteCompanyOwner(ownerInvite.id, email, change);
       setDemoLeads(old => old.map(item => item.id === ownerInvite.id ? { ...item, ownerInvitationIssued: true } : item));
       setOwnerInvite(null);
-      snackbar.success("Invito in coda. Azienda e licenza da abilitare.");
+      snackbar.success(ownerInvite.operation === "REVOKE" ? "Invito revocato."
+        : ownerInvite.operation === "REISSUE" ? "Nuovo invito in coda. Il vecchio link non è più valido."
+        : "Invito in coda. Azienda e licenza da abilitare.");
       void load({ silent: true });
     } catch (error) {
       if (handlePlatformAuthError(error)) { setOwnerInvite(null); return; }
@@ -2203,7 +2240,10 @@ export const PlatformAdminPage = () => {
                             <option value="SPAM">Spam</option>
                           </Select>
                           {lead.ownerInvitationIssued ? (
-                            <p className="mt-2 text-xs text-muted-foreground">Invito creato</p>
+                            <Button type="button" className="mt-2" size="sm" variant="outline"
+                              disabled={!!pendingOperations[`lead:${lead.id}`]} onClick={() => inspectInvitation(lead)}>
+                              Gestisci invito
+                            </Button>
                           ) : lead.status === "QUALIFIED" && !lead.archivedAt ? (
                             <Button type="button" className="mt-2" size="sm" variant="outline"
                               disabled={!!pendingOperations[`lead:${lead.id}`]}
@@ -2824,25 +2864,48 @@ export const PlatformAdminPage = () => {
       </PlatformDialog> : null}
 
       {ownerInvite ? (
-        <PlatformDialog label="Invita amministratore" onDismiss={() => {
+        <PlatformDialog key={inviteTitle} label={inviteTitle} onDismiss={() => {
           if (!operationLocks.current.has(`lead:${ownerInvite.id}`)) setOwnerInvite(null);
         }}>
-          <form onSubmit={inviteOwner} className="space-y-4">
-            <h3 className="text-lg font-semibold">Invita amministratore</h3>
-            <p className="break-words text-sm">Crei una nuova azienda per <strong>{ownerInvite.companyName}</strong> e
-              invii a <strong>{ownerInvite.email}</strong> il link personale per il primo amministratore.</p>
-            <p className="text-sm text-muted-foreground">Verifica prima che il destinatario sia autorizzato.
-              L’invito scade dopo 7 giorni. Prima di consentire l’accesso, abilita la licenza e poi riattiva l’azienda.
-              Nessuna prova o pagamento automatico.</p>
+          <h3 className="text-lg font-semibold">{inviteTitle}</h3>
+          {ownerInvite.detail && !ownerInvite.operation ? (
+            <div className="mt-4 space-y-4">
+              <p className="break-words text-sm"><strong>{ownerInvite.companyName}</strong><br />{ownerInvite.email}</p>
+              <p className="text-sm">{invitationLabels[ownerInvite.detail.state]}</p>
+              {ownerInvite.detail.expiresAt && <p className="text-sm text-muted-foreground">
+                Scadenza del link · {new Date(ownerInvite.detail.expiresAt).toLocaleString("it-IT")}
+              </p>}
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button type="button" variant="outline" onClick={() => setOwnerInvite(null)}>Chiudi</Button>
+                {ownerInvite.detail.canRevoke && <Button type="button" variant="outline"
+                  onClick={() => setOwnerInvite({ ...ownerInvite, operation: "REVOKE" })}>Revoca invito</Button>}
+                {ownerInvite.detail.canReissue && <Button type="button"
+                  onClick={() => setOwnerInvite({ ...ownerInvite, operation: "REISSUE" })}>Riemetti invito</Button>}
+              </div>
+            </div>
+          ) : (
+          <form onSubmit={inviteOwner} className="mt-4 space-y-4">
+            <p className="break-words text-sm"><strong>{ownerInvite.companyName}</strong><br />{ownerInvite.email}</p>
+            <p className="text-sm text-muted-foreground">
+              {ownerInvite.operation === "REVOKE"
+                ? "Il collegamento sarà disattivato anche se l’email è già partita. La revoca è definitiva. Per un altro invito contatta l’assistenza."
+                : ownerInvite.operation === "REISSUE"
+                ? "Invierai allo stesso indirizzo un nuovo link valido 7 giorni. Quello precedente sarà disattivato. Azienda e licenza resteranno invariate."
+                : "Verifica che il destinatario sia autorizzato. Creerai un’azienda inattiva e invierai al primo amministratore un link valido 7 giorni. Abilita la licenza prima di riattivare l’azienda. Nessuna prova o pagamento automatico."}
+            </p>
             <label className="block text-sm" htmlFor="owner-email">Riscrivi l’email per confermare</label>
             <Input id="owner-email" name="confirmEmail" required type="email" autoComplete="off" maxLength={320} />
             {inviteError && <p role="alert" className="text-sm text-destructive">{inviteError}</p>}
             <div className="flex flex-wrap justify-end gap-2">
               <Button type="button" variant="outline" disabled={!!pendingOperations[`lead:${ownerInvite.id}`]}
                 onClick={() => setOwnerInvite(null)}>Annulla</Button>
-              <Button type="submit" disabled={!!pendingOperations[`lead:${ownerInvite.id}`]}>Crea azienda e invia invito</Button>
+              <Button type="submit" disabled={!!pendingOperations[`lead:${ownerInvite.id}`]}>
+                {ownerInvite.operation === "REVOKE" ? "Conferma revoca"
+                  : ownerInvite.operation === "REISSUE" ? "Invia nuovo invito" : "Crea azienda e invia invito"}
+              </Button>
             </div>
           </form>
+          )}
         </PlatformDialog>
       ) : null}
 
