@@ -5,11 +5,20 @@ import {
   NotificationStoppageRow,
   NotificationVehicleDeadlineRow
 } from "../../domain/repositories/notifications-repository.js";
+import { dueVehicleReminders } from "./vehicle-reminder-repository.js";
 import { prisma } from "../database/prisma/client.js";
 import { ownedStoppageWhere } from "./stoppage-tenant-scope.js";
 import { visibleTeamUserWhere, visibleVehicleWhere } from "./resource-site-scope.js";
 
 export class PrismaNotificationsRepository implements NotificationsRepository {
+  async listDueVehicleReminders(tenantId: string, userId: string, now: Date) {
+    const { reminders } = await dueVehicleReminders(prisma, tenantId, now, { userId });
+    return reminders.map(row => ({
+      id: row.key, vehicleId: row.vehicleId, kind: row.kind, createdAt: row.dueAt,
+      title: row.plate + " · Promemoria calendario", description: row.action + " · " + row.when
+    }));
+  }
+
   async listOpenStoppages(tenantId: string, take: number): Promise<NotificationStoppageRow[]> {
     const stoppageScope = await ownedStoppageWhere(tenantId);
     return prisma.stoppage.findMany({

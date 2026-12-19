@@ -535,7 +535,7 @@ export const AppLayout = () => {
         if (item.type === "STOPPAGE_OVERDUE") acc.overdue += 1;
         if (item.type === "REMINDER_FAILED") acc.failed += 1;
         if (item.type === "USER_INVITED_PENDING") acc.invited += 1;
-        if (item.type === "VEHICLE_DEADLINE") acc.deadlines += 1;
+        if (item.type === "VEHICLE_DEADLINE" || item.type === "VEHICLE_CALENDAR_REMINDER") acc.deadlines += 1;
         return acc;
       },
       { overdue: 0, failed: 0, invited: 0, deadlines: 0 }
@@ -561,6 +561,7 @@ export const AppLayout = () => {
   const notificationMeta = (item: any) => {
     if (item.type === "STOPPAGE_OVERDUE") return { icon: TimerReset, kind:"warning", tone: "text-amber-600 dark:text-amber-300", to: "/fermi" };
     if (item.type === "REMINDER_FAILED") return { icon: TriangleAlert, kind:"error", tone: "text-red-600 dark:text-red-300", to: "/fermi" };
+    if (item.type === "VEHICLE_CALENDAR_REMINDER") return { icon: TimerReset, kind:"warning", tone: "text-orange-600 dark:text-orange-300", to: "/fermi/calendario" };
     if (item.type === "VEHICLE_DEADLINE") return { icon: AlertTriangle, kind:"warning", tone: "text-orange-600 dark:text-orange-300", to: "/anagrafiche/scadenziario" };
     return { icon: UserPlus, kind:"info", tone: "text-blue-600 dark:text-blue-300", to: "/utenti" };
   };

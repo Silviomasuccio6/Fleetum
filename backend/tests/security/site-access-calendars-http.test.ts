@@ -1,3 +1,6 @@
+import {enqueueVehicleReminders} from "../../src/infrastructure/cron/vehicle-reminders.js";
+import {EmailQueueService} from "../../src/infrastructure/email/email-queue-service.js";
+import {emailSender, type SendEmailInput} from "../../src/infrastructure/email/email-sender.js";
 import {assertSyntheticDatabase} from "../helpers/synthetic-database.js";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -53,7 +56,7 @@ describe("E02 personal calendars, bound feeds and synchronization",()=>{
       return{items:remoteItems};
     };
     prototype.fetchText=async()=>{if(suspendOnFeed)await prisma.user.update({where:{id:ids.romeUser},data:{status:"SUSPENDED"}});return importedFeed;};
-    for(const role of ["ADMIN","MANAGER","OPERATOR"]){ids[role]=(await prisma.role.upsert({where:{key:role},update:{},create:{key:role,name:role}})).id;for(const key of ["stoppages:read","stoppages:write","vehicles:read","vehicles:write"]){const permission=await prisma.permission.upsert({where:{key},update:{},create:{key,description:"Synthetic"}});ids[key]=permission.id;await prisma.rolePermission.upsert({where:{roleId_permissionId:{roleId:ids[role],permissionId:permission.id}},update:{},create:{roleId:ids[role],permissionId:permission.id}});}}
+    for(const role of ["ADMIN","MANAGER","OPERATOR"]){ids[role]=(await prisma.role.upsert({where:{key:role},update:{},create:{key:role,name:role}})).id;for(const key of ["dashboard:read","stoppages:read","stoppages:write","vehicles:read","vehicles:write"]){const permission=await prisma.permission.upsert({where:{key},update:{},create:{key,description:"Synthetic"}});ids[key]=permission.id;await prisma.rolePermission.upsert({where:{roleId_permissionId:{roleId:ids[role],permissionId:permission.id}},update:{},create:{roleId:ids[role],permissionId:permission.id}});}}
     for(const name of ["a","b"]){ids[name]=(await prisma.tenant.create({data:{name:`${run}-${name}`}})).id;tenants.push(ids[name]);await prisma.tenantSubscription.create({data:{tenantId:ids[name],provider:"local",status:"ACTIVE",plan:"ENTERPRISE",seats:20}});}
     for(const [name,tenant]of[["rome","a"],["milan","a"],["foreign","b"]]){ids[name]=(await prisma.site.create({data:{tenantId:ids[tenant],name:`Synthetic ${name}`,address:"Synthetic",city:"Synthetic"}})).id;ids[name+"Vehicle"]=(await prisma.vehicle.create({data:{tenantId:ids[tenant],siteId:ids[name],plate:`SYN-${name}`,brand:"Synthetic",model:"Synthetic",revisionDueAt:new Date(Date.now()-86400000)}})).id;}
     for(const[name,role,tenant,site]of[["rome","OPERATOR","a",ids.rome],["milan","OPERATOR","a",ids.milan],["unassigned","OPERATOR","a",null],["manager","MANAGER","a",null],["foreign","ADMIN","b",null]]as const){const user=await prisma.user.create({data:{tenantId:ids[tenant],email:`${run}-${name}@example.invalid`,firstName:"Synthetic",lastName:name,passwordHash:"synthetic-unused",assignedSiteId:site,roles:{create:{roleId:ids[role]}}}});ids[name+"User"]=user.id;const session=await prisma.refreshSession.create({data:{tenantId:ids[tenant],userId:user.id,tokenHash:`${run}-${name}`,expiresAt:new Date(Date.now()+3600000)}});ids[name+"Session"]=session.id;tokens[name]=signTenantAccessToken({tenantId:ids[tenant],userId:user.id,sessionId:session.id});}
@@ -121,6 +124,177 @@ describe("E02 personal calendars, bound feeds and synchronization",()=>{
       assert.equal(repaired[0].description, event.description);
     } finally {
       await prisma.calendarEvent.deleteMany({ where });
+    }
+  });
+
+  it("shows a timed reminder only in the owner's inbox and replaces the generic warning for that vehicle", async () => {
+    const where = {tenantId:ids.a, userId:ids.managerUser, type:"TASK"};
+    const inbox = async (who:string, site?:string) => (await json(who, "/notifications/inbox", {site})).data as any[];
+    const timed = (rows:any[]) => rows.filter(row => row.type === "VEHICLE_CALENDAR_REMINDER");
+    await json("manager", "/master-data/vehicle-deadlines/calendar-sync", {method:"POST", body:{vehicleIds:[ids.milanVehicle]}});
+    const event = await prisma.calendarEvent.findFirstOrThrow({where});
+    const move = (offset:number) => prisma.calendarEvent.update({where:{id:event.id},
+      data:{startAt:new Date(Date.now()+offset), endAt:new Date(Date.now()+offset+2700000)}});
+    try {
+      await move(61*60000);
+      assert.equal(timed(await inbox("manager")).length,0);
+      await move(30*60000);
+      const rows = await inbox("manager",ids.milan);
+      assert.equal(timed(rows).length,1);
+      assert.equal(rows.some(n=>n.id==="vehicle-deadline-"+ids.milanVehicle),false);
+      const notice = timed(rows)[0];
+      assert.match(notice.title,/SYN-milan/);
+      assert.match(notice.description,/revisione/i);
+      absent(notice,"[[AUTO_",ids.milanVehicle,ids.managerUser);
+      assert.deepEqual(timed(await inbox("manager")),[notice]);
+      for(const who of ["foreign","milan","rome"]) assert.equal(timed(await inbox(who)).length,0);
+      assert.equal(timed(await inbox("manager",ids.rome)).length,0);
+      await move(-60000);
+      assert.equal(timed(await inbox("manager")).length,0);
+    } finally {
+      await prisma.calendarEvent.deleteMany({where});
+    }
+  });
+
+  it("queues one email for the generated occurrence, even under concurrent scans, retry and resync", async () => {
+    const queue = new EmailQueueService();
+    const where = {tenantId:ids.a, userId:ids.milanUser, type:"TASK"};
+    const mail = {tenantId:ids.a, type:"VEHICLE_CALENDAR_REMINDER", recipient:run+"-milan@example.invalid"};
+    const sync = () => json("milan", "/master-data/vehicle-deadlines/calendar-sync", {method:"POST", body:{vehicleIds:[ids.milanVehicle]}});
+    const send = emailSender.send;
+    const sends:SendEmailInput[] = [];
+    emailSender.send = async input => {
+      sends.push(input);
+      if(sends.length===1) throw new Error("synthetic transport failure");
+      return {provider:"resend",id:"synthetic-receipt"};
+    };
+    try {
+      await sync();
+      // Use a near-future occurrence so the test is independent of working hours.
+      await prisma.calendarEvent.updateMany({where,data:{
+        startAt:new Date(Date.now()+3600000+300000), endAt:new Date(Date.now()+6300000+300000)
+      }});
+      const event = await prisma.calendarEvent.findFirstOrThrow({where});
+      const due = new Date(event.startAt.getTime()-3600000);
+      const scan = (now:Date) => enqueueVehicleReminders(queue,now);
+      await scan(new Date(+due-1));
+      assert.equal(await prisma.emailQueue.count({where:mail}),0);
+      await Promise.all([scan(due),scan(due)]);
+      await sync();
+      await scan(due);
+      const rows = await prisma.emailQueue.findMany({where:mail});
+      assert.equal(rows.length,1);
+      const idsOnly = {ids:[rows[0].id]};
+      await queue.processPending(due,idsOnly);
+      assert.equal(sends.length,1);
+      const retryAt = new Date(+due+300000);
+      await Promise.all([queue.processPending(retryAt,idsOnly),queue.processPending(retryAt,idsOnly)]);
+      await scan(retryAt);
+      assert.equal(sends.length,2);
+      assert.ok(sends[0].idempotencyKey);
+      assert.equal(sends[1].idempotencyKey,sends[0].idempotencyKey);
+      assert.equal(sends[1].to,run+"-milan@example.invalid");
+      assert.match(sends[1].text,/revisione/i);
+      const time = new Intl.DateTimeFormat("it-IT",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Rome"}).format(event.startAt);
+      assert.ok(sends[1].text.includes(time) && sends[1].html?.includes(time));
+      absent(sends[1],"[[AUTO_",ids.milanVehicle,"SYN-milan","SYN-rome");
+      assert.equal(await prisma.emailQueue.count({where:mail}),1);
+      assert.equal(await prisma.emailQueue.count({where:{...mail,status:"SENT"}}),1);
+    } finally {
+      emailSender.send = send;
+      await prisma.calendarEvent.deleteMany({where});
+      await prisma.emailQueue.deleteMany({where:{tenantId:ids.a,type:mail.type}});
+    }
+  });
+
+  it("rechecks the occurrence, current owner, site and license immediately before every email", async () => {
+    const queue = new EmailQueueService();
+    const where = {tenantId:ids.a,userId:ids.milanUser,type:"TASK"};
+    const mail = {tenantId:ids.a,type:"VEHICLE_CALENDAR_REMINDER"};
+    const owner = {id:ids.milanUser};
+    const vehicle = {id:ids.milanVehicle};
+    const site = {id:ids.milan};
+    const subscription = {tenantId:ids.a};
+    const send = emailSender.send;
+    let sent = 0;
+    emailSender.send = async () => { sent++; return {provider:"resend",id:"unexpected"}; };
+    try {
+      await json("milan", "/master-data/vehicle-deadlines/calendar-sync", {method:"POST",body:{vehicleIds:[ids.milanVehicle]}});
+      const {id} = await prisma.calendarEvent.findFirstOrThrow({where});
+      const startAt = new Date(Date.now()+1800000);
+      const event = {id};
+      await prisma.calendarEvent.update({where:event,data:{startAt,endAt:new Date(+startAt+2700000)}});
+      const at = new Date(+startAt-1200000);
+      const originalEmail = run+"-milan@example.invalid";
+      const check = async (label:string, change:(id:string)=>Promise<unknown>, restore:()=>Promise<unknown>, dispatchAt=at) => {
+        await enqueueVehicleReminders(queue, at);
+        const row = await prisma.emailQueue.findFirstOrThrow({where:{...mail,recipient:originalEmail}});
+        try {
+          await change(row.id);
+          await queue.processPending(dispatchAt,{ids:[row.id]});
+          const saved = await prisma.emailQueue.findUniqueOrThrow({where:{id:row.id}});
+          assert.equal(saved.status,"FAILED",label);
+          assert.equal(saved.lastError,"VEHICLE_REMINDER_EXPIRED_OR_REVOKED",label);
+          assert.equal(sent,0,label);
+        } finally {
+          await restore();
+          await prisma.emailQueue.deleteMany({where:mail});
+        }
+      };
+      const unchanged = async () => {};
+      await check("start boundary",unchanged,unchanged,startAt);
+      await check("transfer to another site",()=>prisma.vehicle.update({where:vehicle,data:{siteId:ids.rome}}),
+        ()=>prisma.vehicle.update({where:vehicle,data:{siteId:ids.milan}}));
+      await check("inactive site",()=>prisma.site.update({where:site,data:{isActive:false}}),
+        ()=>prisma.site.update({where:site,data:{isActive:true}}));
+      await check("vehicle removed",()=>prisma.vehicle.update({where:vehicle,data:{deletedAt:new Date()}}),
+        ()=>prisma.vehicle.update({where:vehicle,data:{deletedAt:null}}));
+      await check("operator moved",()=>prisma.user.update({where:owner,data:{assignedSiteId:ids.rome}}),
+        ()=>prisma.user.update({where:owner,data:{assignedSiteId:ids.milan}}));
+      await check("owner suspended",()=>prisma.user.update({where:owner,data:{status:"SUSPENDED"}}),
+        ()=>prisma.user.update({where:owner,data:{status:"ACTIVE"}}));
+      await check("recipient changed",()=>prisma.user.update({where:owner,data:{email:run+"-new@example.invalid"}}),
+        ()=>prisma.user.update({where:owner,data:{email:originalEmail}}));
+      await check("permission revoked",()=>prisma.userRole.deleteMany({where:{userId:ids.milanUser}}),
+        ()=>prisma.userRole.create({data:{userId:ids.milanUser,roleId:ids.OPERATOR}}));
+      await check("license suspended",()=>prisma.tenantSubscription.update({where:subscription,data:{status:"SUSPENDED"}}),
+        ()=>prisma.tenantSubscription.update({where:subscription,data:{status:"ACTIVE"}}));
+      await check("changed calendar slot",()=>prisma.calendarEvent.update({where:event,data:{startAt:new Date(+startAt+60000)}}),
+        ()=>prisma.calendarEvent.update({where:event,data:{startAt}}));
+      await check("cross-tenant metadata",id=>prisma.emailQueue.update({where:{id},data:{meta:{
+        tenantId:ids.b,userId:ids.foreignUser,eventId:event.id,vehicleId:ids.foreignVehicle,siteId:ids.foreign
+      }}}),unchanged);
+      await check("event removed",()=>prisma.calendarEvent.delete({where:event}),unchanged);
+    } finally {
+      emailSender.send=send;
+      await prisma.calendarEvent.deleteMany({where});
+      await prisma.emailQueue.deleteMany({where:mail});
+    }
+  });
+
+  it("ignores personal tasks, unbound markers and stale provenance even inside the reminder window", async () => {
+    const queue = new EmailQueueService();
+    const mail = {tenantId:ids.a,type:"VEHICLE_CALENDAR_REMINDER",recipient:run+"-milan@example.invalid"};
+    const where = {tenantId:ids.a,userId:ids.milanUser,type:"TASK"};
+    const startAt=new Date(Date.now()+900000);
+    const task = { ...where,title:"Synthetic task",calendarId:"work",reminder:60,startAt,
+      endAt:new Date(+startAt+2700000),description:"[[AUTO_VEICOLO|KM|"+ids.milanVehicle+"]]"};
+    try {
+      await prisma.calendarEvent.create({data:task});
+      await prisma.$transaction(async tx => {
+        const personal=await tx.calendarEvent.create({data:task});
+        await bindCalendarSource(tx,personal,{version:1,kind:"personal",source:"manual"});
+        const stale=await tx.calendarEvent.create({data:task});
+        await bindCalendarSource(tx,stale,{version:1,kind:"vehicle_deadline",source:"deadline",vehicleId:ids.milanVehicle,siteId:ids.rome});
+      });
+      const result = await enqueueVehicleReminders(queue);
+      assert.equal(result.failedTenants,0);
+      assert.equal(await prisma.emailQueue.count({where:mail}),0);
+      const rows = (await json("milan","/notifications/inbox")).data;
+      assert.equal(rows.some((r:any)=>r.type==="VEHICLE_CALENDAR_REMINDER"),false);
+    } finally {
+      await prisma.calendarEvent.deleteMany({where});
+      await prisma.emailQueue.deleteMany({where:{tenantId:ids.a,type:mail.type}});
     }
   });
 

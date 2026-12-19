@@ -599,6 +599,7 @@ const TRANSLATIONS_IT_EN: Record<string, string> = {
   "Entro il periodo scelto": "Within the selected period",
   "Priorità più alta": "Highest priority",
   "Soglie di avviso": "Warning thresholds",
+  "Per le scadenze che aggiungi al calendario riceverai un promemoria su Fleetum e via email un’ora prima.": "For deadlines you add to the calendar, Fleetum will remind you in the app and by email one hour in advance.",
   "Imposta quando anticipare gli avvisi. Il valore zero è consentito.": "Choose when warnings appear. Zero is allowed.",
   "Preavviso manutenzione · km": "Service warning · km",
   "Preavviso revisione · giorni": "Inspection warning · days",
@@ -1847,6 +1848,10 @@ const CALENDAR_MONTHS: Record<string,string> = {"gennaio": "January", "febbraio"
 
 export function translateText(value: string, language: FleetumLanguage) {
   if (language === "it") return value;
+  const reminder = value.match(/^(.+) · Promemoria calendario$/);
+  if (reminder) return `${reminder[1]} · Calendar reminder`;
+  const appointment = value.match(/^Programmare (tagliando|revisione) · (\d{2}\/\d{2}\/\d{4}, \d{2}:\d{2})$/);
+  if (appointment) return `Schedule ${appointment[1] === "tagliando" ? "service" : "inspection"} · ${appointment[2]}`;
   const composition = value.match(/^(\d+) con prenotazioni, (\d+) senza prenotazioni, su (\d+) veicoli\.$/);
   if (composition) return `${composition[1]} with bookings, ${composition[2]} without bookings, out of ${composition[3]} vehicles.`;
   const invoiceDownload=value.match(/^Scarica PDF (.+)$/);if(invoiceDownload)return `Download PDF ${invoiceDownload[1]}`;
@@ -1912,6 +1917,10 @@ export function translateText(value: string, language: FleetumLanguage) {
 }
 
 export function reverseTranslateText(value: string) {
+  const reminder = value.match(/^(.+) · Calendar reminder$/);
+  if (reminder) return `${reminder[1]} · Promemoria calendario`;
+  const appointment = value.match(/^Schedule (service|inspection) · (\d{2}\/\d{2}\/\d{4}, \d{2}:\d{2})$/);
+  if (appointment) return `Programmare ${appointment[1] === "service" ? "tagliando" : "revisione"} · ${appointment[2]}`;
   const invoiceDownload=value.match(/^Download PDF (.+)$/);if(invoiceDownload)return `Scarica PDF ${invoiceDownload[1]}`;
   const accessStep=value.match(/^Step ([1-3]) of 3$/);if(accessStep)return `Passaggio ${accessStep[1]} di 3`;
   const monthYear=value.match(/^(\p{L}+) (\d{4})$/u);const monthIt=monthYear&&Object.entries(CALENDAR_MONTHS).find(([,en])=>en===monthYear[1])?.[0];if(monthYear&&monthIt)return `${monthIt} ${monthYear[2]}`;

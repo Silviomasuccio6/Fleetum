@@ -35,7 +35,17 @@ export type NotificationVehicleDeadlineRow = {
   maintenances: Array<{ performedAt: Date; kmAtService: number | null }>;
 };
 
+export type NotificationVehicleReminderRow = {
+  id: string;
+  vehicleId: string;
+  kind: "KM" | "REVISION";
+  title: string;
+  description: string;
+  createdAt: Date;
+};
+
 export interface NotificationsRepository {
+  listDueVehicleReminders(tenantId: string, userId: string, now: Date): Promise<NotificationVehicleReminderRow[]>;
   listOpenStoppages(tenantId: string, take: number): Promise<NotificationStoppageRow[]>;
   listFailedReminders(tenantId: string, take: number): Promise<NotificationReminderRow[]>;
   listInvitedUsers(tenantId: string, take: number): Promise<NotificationInvitedUserRow[]>;

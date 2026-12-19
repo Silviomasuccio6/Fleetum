@@ -8,6 +8,8 @@ import { PlatformInvoiceOutboxProcessor } from "./platform-invoice-outbox.js";
 import { dispatchScheduledReport } from "./scheduled-report-dispatch.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import { automaticReminderTypes, dispatchReminderEmail, openReminderStatuses } from "./reminder-email-dispatch.js";
+import { dispatchVehicleReminder } from "./vehicle-reminder-dispatch.js";
+import { vehicleReminderType } from "../repositories/vehicle-reminder-repository.js";
 import { dispatchContractEmail } from "./contract-email-dispatch.js";
 import { ContractDispatchBlocked } from "./contract-site-authorization.js";
 import {
@@ -225,6 +227,8 @@ export class EmailQueueService {
           ? await contractSigningService.dispatchEmail(item,token,currentTime,EMAIL_QUEUE_LEASE_MS,startDelivery,hasStoredProviderReceipt?{provider:"resend",id:storedProviderMessageId!}:null)
           : hasStoredProviderReceipt
           ? { provider: "resend" as const, id: storedProviderMessageId! }
+          : item.type === vehicleReminderType
+            ? await dispatchVehicleReminder(item, token, currentTime, EMAIL_QUEUE_LEASE_MS, startDelivery)
           : item.type === "BOOKING_CONTRACT"
             ? await dispatchContractEmail(item, token, currentTime, EMAIL_QUEUE_LEASE_MS, startDelivery)
           : item.type === "SCHEDULED_REPORT"

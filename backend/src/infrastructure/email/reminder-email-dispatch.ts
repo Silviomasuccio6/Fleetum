@@ -58,15 +58,8 @@ export const manualReminderSiteAuthorizationReason = async (
   return null;
 };
 
-// Producers and dispatchers use the same order: Tenant -> Subscription ->
-// Stoppage -> Site/Vehicle/Workshop -> Queue. Historical users are read without
-// row locks to avoid inverting auth's User -> Tenant FK. Provider finalization starts
-// with Tenant too, so Reminder's FK checks cannot invert this order.
-export const lockReminderContext = async (
-  tx: Prisma.TransactionClient,
-  tenantId: string,
-  stoppageId: string
-): Promise<{ reason: string | null; stoppage: ReminderStoppage | null }> => {
+// Shared by stoppage and calendar deliveries. Lock the license before the resource.
+export const lockReminderLicense = async (tx: Prisma.TransactionClient, tenantId: string) => {
   const hadSubscription = Boolean(await tx.tenantSubscription.findUnique({
     where: { tenantId }, select: { tenantId: true }
   }));
@@ -78,9 +71,9 @@ export const lockReminderContext = async (
         SELECT "isActive", "deletedAt" FROM "Tenant" WHERE "id" = ${tenantId} FOR UPDATE
       `;
   const tenant = tenants[0];
-  if (!tenant) return { reason: "TENANT_MISSING", stoppage: null };
-  if (tenant.deletedAt) return { reason: "TENANT_DELETED", stoppage: null };
-  if (!tenant.isActive) return { reason: "TENANT_INACTIVE", stoppage: null };
+  if (!tenant) return "TENANT_MISSING";
+  if (tenant.deletedAt) return "TENANT_DELETED";
+  if (!tenant.isActive) return "TENANT_INACTIVE";
   const subscriptions = await tx.$queryRaw<Array<{ tenantId: string }>>`
     SELECT "tenantId" FROM "TenantSubscription" WHERE "tenantId" = ${tenantId} FOR UPDATE
   `;
@@ -97,8 +90,22 @@ export const lockReminderContext = async (
   });
   const license = await policy.getTenantLicense(tenantId);
   if (license.status !== "ACTIVE" && license.status !== "TRIAL") {
-    return { reason: "LICENSE_" + license.status, stoppage: null };
+    return "LICENSE_" + license.status;
   }
+  return null;
+};
+
+// Producers and dispatchers use the same order: Tenant -> Subscription ->
+// Stoppage -> Site/Vehicle/Workshop -> Queue. Historical users are read without
+// row locks to avoid inverting auth's User -> Tenant FK. Provider finalization starts
+// with Tenant too, so Reminder's FK checks cannot invert this order.
+export const lockReminderContext = async (
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  stoppageId: string
+): Promise<{ reason: string | null; stoppage: ReminderStoppage | null }> => {
+  const reason = await lockReminderLicense(tx, tenantId);
+  if (reason) return { reason, stoppage: null };
 
   await tx.$queryRaw`
     SELECT "id" FROM "Stoppage" WHERE "id" = ${stoppageId} AND "tenantId" = ${tenantId} FOR UPDATE

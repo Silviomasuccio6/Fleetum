@@ -1,4 +1,4 @@
-import { createDeadlineScheduler, deadlineDay, deadlineReminderMinutes } from "../../../application/services/vehicle-deadline-slots.js";
+import { createDeadlineScheduler, deadlineDay, deadlineReminderMinutes, extractAutoDeadlineMarker } from "../../../application/services/vehicle-deadline-slots.js";
 import { requestCalendarAuthority, refreshCalendarAuthority, inCalendarScope, type CalendarAuthority } from "../../../application/services/calendar-authority-service.js";
 import { bindCalendarSource } from "../../../infrastructure/repositories/calendar-event-scope.js";
 import { Request, Response } from "express";
@@ -181,17 +181,6 @@ export class MasterDataController {
 
   private buildAutoDeadlineMarker(kind: "KM" | "REVISION", vehicleId: string) {
     return `[[AUTO_VEICOLO|${kind}|${vehicleId}]]`;
-  }
-
-  private extractAutoDeadlineMarker(description: string | null | undefined) {
-    const value = String(description ?? "");
-    const match = value.match(/\[\[AUTO_(?:SCADENZA|VEICOLO)\|(KM|REVISION)\|([a-zA-Z0-9_\-]+)\]\]/);
-    if (!match) return null;
-    return {
-      kind: match[1] as "KM" | "REVISION",
-      vehicleId: match[2],
-      marker: match[0]
-    };
   }
 
   private async buildVehicleDeadlines(
@@ -905,7 +894,7 @@ export class MasterDataController {
         ? new Set((await tx.vehicle.findMany({ where: ownedVehicleWhere(tenantId, true), select: { id: true } })).map(row => row.id))
         : undefined;
       existing.forEach((event) => {
-        const parsed = this.extractAutoDeadlineMarker(event.description);
+        const parsed = extractAutoDeadlineMarker(event.description);
         if (!parsed || (permittedVehicleIds && !permittedVehicleIds.has(parsed.vehicleId))) return;
         existingByMarker.set(parsed.marker, event);
       });
@@ -948,7 +937,7 @@ export class MasterDataController {
               calendarId: "work"
             }
           });
-          const vehicleId=this.extractAutoDeadlineMarker(item.marker)!.vehicleId;
+          const vehicleId=extractAutoDeadlineMarker(item.marker)!.vehicleId;
           await bindCalendarSource(tx,saved,{version:1,kind:"vehicle_deadline",source:"deadline",vehicleId,siteId:vehicleSites.get(vehicleId)!});
           updated += 1;
         } else {
@@ -971,7 +960,7 @@ export class MasterDataController {
               calendarId: "work"
             }
           });
-          const vehicleId=this.extractAutoDeadlineMarker(item.marker)!.vehicleId;
+          const vehicleId=extractAutoDeadlineMarker(item.marker)!.vehicleId;
           await bindCalendarSource(tx,saved,{version:1,kind:"vehicle_deadline",source:"deadline",vehicleId,siteId:vehicleSites.get(vehicleId)!});
           created += 1;
         }
@@ -979,7 +968,7 @@ export class MasterDataController {
 
       const staleEventIds = existing
         .map((event) => {
-          const parsed = this.extractAutoDeadlineMarker(event.description);
+          const parsed = extractAutoDeadlineMarker(event.description);
           if (!parsed) return null;
           if (permittedVehicleIds && !permittedVehicleIds.has(parsed.vehicleId)) return null;
           if (targetVehicleSet && !targetVehicleSet.has(parsed.vehicleId)) return null;

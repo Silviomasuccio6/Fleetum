@@ -7,7 +7,7 @@ export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
 
   inbox = async (req: Request, res: Response) => {
-    const data = await this.notificationsService.inbox(req.auth!.tenantId);
+    const data = await this.notificationsService.inbox(req.auth!.tenantId, req.auth!.userId);
     res.setHeader("Cache-Control", "private, no-store");
     res.json({ data });
   };

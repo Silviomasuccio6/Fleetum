@@ -69,3 +69,12 @@ export function platformAlertHtml(input: PlatformAlertInput, occurredAt: string)
     ["Codice evento", input.type]
   ]);
 }
+
+export function vehicleReminderHtml(action: string, when: string) {
+  return render({
+    area: "Scadenziario veicoli", title: "Promemoria calendario",
+    intro: "Hai un intervento in programma. Apri il Calendario Fermi in Fleetum per i dettagli.",
+    accent: "#73dcd3", focusLabel: "Attività", focus: action,
+    footer: "Ricevi questo avviso perché hai aggiunto la scadenza al tuo calendario Fleetum."
+  }, [["Data e ora italiana", when]]);
+}
