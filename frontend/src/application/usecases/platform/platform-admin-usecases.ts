@@ -219,7 +219,16 @@ export type PlatformWebsiteAnalytics = {
   eventCounts: Record<string, number>;
 };
 
+export type OwnerInvitation = {
+  state: "PENDING" | "SENT" | "FAILED" | "EXPIRED" | "ACCEPTED" | "REVOKED" | "UNAVAILABLE";
+  revision: string;
+  expiresAt: string | null;
+  canReissue: boolean;
+  canRevoke: boolean;
+};
+
 export type PlatformDemoLead = {
+  ownerInvitationIssued?: boolean;
   id: string;
   companyName: string;
   fullName: string;
@@ -441,6 +450,29 @@ export const platformAdminUseCases = {
     const data = await response.json();
     if (!response.ok) throw toPlatformError(response, data, "Impossibile caricare richieste demo");
     return data as { data: PlatformDemoLead[] };
+  },
+  inspectOwnerInvitation: async (id: string) => {
+    const response = await platformFetch(`${apiBase}/demo-leads/${encodeURIComponent(id)}/invite`, {
+      headers: authHeaders(), cache: "no-store"
+    });
+    const data = await response.json();
+    if (!response.ok || !data.revision) throw toPlatformError(response, data, "Impossibile leggere l’invito");
+    return data as OwnerInvitation;
+  },
+  inviteCompanyOwner: async (id: string, confirmEmail: string, change?: {
+    operation: "REISSUE" | "REVOKE"; revision: string
+  }) => {
+    const response = await platformFetch(`${apiBase}/demo-leads/${encodeURIComponent(id)}/invite`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ confirmEmail, ...change })
+    });
+    const data = await response.json();
+    if (change?.operation === "REVOKE") {
+      if (response.status !== 200 || data.revoked !== true) throw toPlatformError(response, data, "Impossibile revocare l’invito");
+    } else if (response.status !== 202 || data.queued !== true) {
+      throw toPlatformError(response, data, "Impossibile preparare l’invito");
+    }
   },
   updateDemoLead: async (id: string, status: PlatformDemoLead["status"]) => {
     const response = await platformFetch(`${apiBase}/demo-leads/${id}`, {

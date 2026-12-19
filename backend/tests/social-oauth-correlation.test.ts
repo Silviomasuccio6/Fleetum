@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHmac, hkdfSync } from "node:crypto";
 import express, { Express } from "express";
 import test, { after } from "node:test";
 import { createApp, createPlatformApp } from "../src/app.js";
@@ -61,14 +62,14 @@ class MemoryOAuthFlowStore implements OAuthFlowStore {
 
   async consume(input: {
     stateHash: string;
-    browserBindingHash: string;
+    matchesBrowser: (challengeHash: string) => boolean;
     provider: "google" | "apple";
     now: Date;
   }) {
     const flow = this.flows.get(input.stateHash);
     if (!flow) return { status: "missing" as const };
     if (flow.provider !== input.provider) return { status: "provider_mismatch" as const };
-    if (flow.browserBindingHash !== input.browserBindingHash) return { status: "browser_mismatch" as const };
+    if (!input.matchesBrowser(flow.browserBindingHash)) return { status: "browser_mismatch" as const };
     if (flow.expiresAt <= input.now) return { status: "expired" as const };
     if (flow.consumedAt) return { status: "replayed" as const };
 
@@ -105,7 +106,6 @@ const responseRecorder = () => {
 
 const buildController = (service: SocialOAuthService, onLogin: () => void) =>
   new AuthController(
-    {} as any,
     {
       executeTrustedEmail: async () => {
         onLogin();
@@ -173,6 +173,9 @@ test("OAuth callback is bound to the browser that initiated it and state is sing
   );
   assert.equal(loginCount, 1);
   assert.equal(rightBrowserResponse.cookies.length, 3);
+  for (const name of ["fermi_access", "fermi_refresh"]) {
+    assert.ok(rightBrowserResponse.cookies.find(cookie => cookie.name === name)?.value.startsWith("fc1."));
+  }
   assert.equal(rightBrowserResponse.redirects.length, 1);
 
   const replayResponse = responseRecorder();
@@ -184,6 +187,31 @@ test("OAuth callback is bound to the browser that initiated it and state is sing
   assert.equal(replayResponse.cookies.length, 0);
   const replayError = new URLSearchParams(new URL(replayResponse.redirects[0]).hash.slice(1)).get("error");
   assert.match(replayError ?? "", /già utilizzato|replay/i);
+});
+
+test("OAuth browser proofs are keyed and scoped to the provider and login state", async () => {
+  const store = new MemoryOAuthFlowStore();
+  const service = new SocialOAuthService(store);
+  const records: OAuthFlowCreateInput[] = [];
+  const create = store.create.bind(store);
+  store.create = async input => {
+    records.push(input);
+    await create(input);
+  };
+  const secret = env.JWT_SECRET;
+  for (const provider of ["google", "apple"] as const) {
+    const flow = await service.createState(provider);
+    const saved = records.at(-1)!;
+    const key = Buffer.from(hkdfSync("sha256", secret, "fleetum:auth:v1", "oauth-binding", 32));
+    const expected = createHmac("sha256", key)
+      .update(JSON.stringify([provider, saved.stateHash, saved.browserBindingHash])).digest("base64url");
+    assert.ok(flow.browserBinding === expected);
+    await assert.rejects(
+      () => service.consumeState(provider, flow.state, saved.browserBindingHash),
+      (error: any) => error?.code === "OAUTH_BROWSER_MISMATCH"
+    );
+    assert.equal((await service.consumeState(provider, flow.state, flow.browserBinding)).provider, provider);
+  }
 });
 
 test("parallel OAuth starts for one provider keep independent browser cookies", async () => {
@@ -579,3 +607,31 @@ test("OAuth start routes reuse the persistent authentication rate limiter", () =
     assert.equal(layer.route.stack[0].handle, authRateLimit);
   }
 });
+
+for (const provider of ["google", "apple"] as const) {
+  test(provider + " signup is denied before provider contact and on in-flight callbacks", async () => {
+    const service = new SocialOAuthService(new MemoryOAuthFlowStore());
+    const pending = await service.createState(provider, "signup");
+    let starts = 0, exchanges = 0, logins = 0;
+    const original = service.createState.bind(service);
+    service.createState = (...args) => { starts++; return original(...args); };
+    service.exchangeCode = async () => { exchanges++; throw new Error("unexpected exchange"); };
+    const controller = buildController(service, () => { logins++; });
+    const response = responseRecorder();
+    const start = provider === "google" ? controller.googleAuthStart : controller.appleAuthStart;
+    const callback = provider === "google" ? controller.googleAuthCallback : controller.appleAuthCallback;
+    await start({ query: { intent: "SiGnUp" } } as any, response.response);
+    assert.equal(starts, 0);
+    const req = callbackRequest(pending.state, pending.browserBinding);
+    req.headers.cookie = getOAuthCorrelationCookieName(provider, pending.state) + "=" + encodeURIComponent(pending.browserBinding);
+    await callback(req as any, response.response);
+    assert.equal(exchanges, 0);
+    assert.equal(logins, 0);
+    assert.equal(response.redirects.length, 2);
+    for (const url of response.redirects) {
+      assert.match(new URLSearchParams(new URL(url).hash.slice(1)).get("error") ?? "", /invito/i);
+    }
+    assert.deepEqual(response.cookies, []);
+    await assert.rejects(service.consumeState(provider, pending.state, pending.browserBinding), /già utilizzato|replay/i);
+  });
+}

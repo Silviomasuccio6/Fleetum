@@ -26,7 +26,8 @@ Per ricevute e contenuto delle email distinguere coda applicativa, provider di i
 
 | Categoria | Esempi | Termine o criterio | Azione a scadenza | Note |
 |---|---|---|---|---|
-| Account mai attivati | iscrizione in attesa di attivazione | riesame manuale a 30 giorni di inattività | verifica individuale in sola lettura | escludere attività recenti, rapporti aperti e obblighi pendenti |
+| Account mai attivati | registrazione pregressa o nuovo invito non completato | riesame manuale a 30 giorni di inattività | verifica individuale in sola lettura | escludere attività recenti, rapporti aperti e obblighi pendenti |
+| Primo amministratore invitato | utente invitato, azienda inattiva e licenza locale sospesa | collegamento valido 7 giorni, riesame manuale dopo 30 giorni di inattività | verificare separatamente le aziende inattive e il relativo invito | il controllo delle registrazioni Stripe pendenti non copre queste aziende. Verificare anche la pratica e le eccezioni prima di decidere |
 | Account utenti attivati | nome, email, ruolo | durata del servizio e riesame degli obblighi residui | anonimizza/disattiva | validare con policy sicurezza |
 | Clienti anagrafica | nome, contatti, CF/P.IVA | durata rapporto + obblighi applicabili | anonimizza se non piu necessario | non cancellare se collegato a obbligo legale |
 | Documenti identita/patente | scansioni, OCR, numero documento | minimo necessario rispetto al singolo scopo, criterio da approvare | elimina allegato e conserva solo metadati necessari | da validare Legal |

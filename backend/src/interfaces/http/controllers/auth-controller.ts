@@ -5,11 +5,10 @@ import { LoginUseCase } from "../../../application/usecases/auth/login-usecase.j
 import { ManageProfileUseCase } from "../../../application/usecases/auth/manage-profile-usecase.js";
 import { RequestPasswordResetUseCase } from "../../../application/usecases/auth/request-password-reset-usecase.js";
 import { ResetPasswordUseCase } from "../../../application/usecases/auth/reset-password-usecase.js";
-import { SignupUseCase } from "../../../application/usecases/auth/signup-usecase.js";
 import { AuthSessionService } from "../../../application/services/auth-session-service.js";
 import { AuthThreatDetectionService } from "../../../application/services/auth-threat-detection-service.js";
 import { LicensePolicyService } from "../../../application/services/license-policy-service.js";
-import { OAuthIntent, SocialOAuthService } from "../../../application/services/social-oauth-service.js";
+import { SocialOAuthService } from "../../../application/services/social-oauth-service.js";
 import { PrivacyNoticeService } from "../../../application/services/privacy-notice-service.js";
 import { env } from "../../../shared/config/env.js";
 import { AppError } from "../../../shared/errors/app-error.js";
@@ -31,13 +30,15 @@ import {
   forgotPasswordSchema,
   loginSchema,
   resetPasswordSchema,
-  signupSchema,
   updateProfileSchema
 } from "../validators/auth-validators.js";
 
+const invitationRequired = () => new AppError(
+  "Accesso solo su invito. Richiedi informazioni sul sito Fleetum.", 403, "INVITATION_REQUIRED"
+);
+
 export class AuthController {
   constructor(
-    private readonly signupUseCase: SignupUseCase,
     private readonly loginUseCase: LoginUseCase,
     private readonly requestPasswordResetUseCase: RequestPasswordResetUseCase,
     private readonly resetPasswordUseCase: ResetPasswordUseCase,
@@ -50,31 +51,9 @@ export class AuthController {
     private readonly privacyNoticeService: PrivacyNoticeService
   ) {}
 
-  signup = async (req: Request, res: Response) => {
-    const { privacyAccepted, ...input } = signupSchema.parse(req.body);
-    const result = await this.signupUseCase.execute(typeof privacyAccepted === "object"
-      ? { ...input, privacyNoticeVersion: privacyAccepted.version, privacyAccepted: privacyAccepted.acknowledged }
-      : { ...input, privacyAccepted });
-    const session = await this.authSessionService.createSession({
-      userId: result.user.id,
-      tenantId: result.tenantId,
-      roles: result.user.roles,
-      permissions: result.user.permissions,
-      userAgent: req.headers["user-agent"],
-      ipAddress: req.ip
-    });
-    const csrfToken = issueCsrfToken();
-    setAccessCookie(res, session.accessToken);
-    setRefreshCookie(res, session.refreshToken, session.refreshExpiresAt);
-    setCsrfCookie(res, csrfToken);
-    res.status(201).json({
-      tenantId: result.tenantId,
-      refreshExpiresAt: session.refreshExpiresAt,
-      user: result.user,
-      csrfToken,
-      requiresBilling: true,
-      next: "/activate"
-    });
+  // Old tabs and API clients must get the same answer regardless of the account.
+  signup = async () => {
+    throw invitationRequired();
   };
 
   login = async (req: Request, res: Response) => {
@@ -103,8 +82,8 @@ export class AuthController {
 
   googleAuthStart = async (req: Request, res: Response) => {
     try {
-      const intent = this.parseOAuthIntent(req);
-      const flow = await this.socialOAuthService.createState("google", intent, this.parseSafeReturnTo(req));
+      this.requireLoginIntent(req);
+      const flow = await this.socialOAuthService.createState("google", "login", this.parseSafeReturnTo(req));
       const authorizationUrl = this.socialOAuthService.getAuthorizationUrl("google", flow.state, flow);
       setOAuthCorrelationCookie(res, "google", flow.state, flow.browserBinding, flow.expiresAt);
       res.redirect(authorizationUrl);
@@ -119,8 +98,8 @@ export class AuthController {
 
   appleAuthStart = async (req: Request, res: Response) => {
     try {
-      const intent = this.parseOAuthIntent(req);
-      const flow = await this.socialOAuthService.createState("apple", intent, this.parseSafeReturnTo(req));
+      this.requireLoginIntent(req);
+      const flow = await this.socialOAuthService.createState("apple", "login", this.parseSafeReturnTo(req));
       const authorizationUrl = this.socialOAuthService.getAuthorizationUrl("apple", flow.state, flow);
       setOAuthCorrelationCookie(res, "apple", flow.state, flow.browserBinding, flow.expiresAt);
       res.redirect(authorizationUrl);
@@ -273,6 +252,8 @@ export class AuthController {
       clearOAuthCorrelationCookie(res, provider, state);
       const statePayload = await this.socialOAuthService.consumeState(provider, state, browserBinding);
 
+      // Consume in-flight signups once, before exchanging a code or issuing cookies.
+      if (statePayload.intent !== "login") throw invitationRequired();
       const providerError = req.query.error ? String(req.query.error) : req.body?.error ? String(req.body.error) : null;
       if (providerError) {
         throw new AppError(`Accesso ${provider} annullato: ${providerError}`, 400, "OAUTH_PROVIDER_DENIED");
@@ -291,34 +272,10 @@ export class AuthController {
         userAgent: req.headers["user-agent"]
       };
 
-      let session;
-      let socialSignupCreated = false;
-      if (statePayload.intent === "signup") {
-        try {
-          session = await this.loginUseCase.executeTrustedEmail(identity.email, context);
-        } catch (error) {
-          if (error instanceof AppError && error.code === "SOCIAL_USER_NOT_FOUND") {
-            await this.signupUseCase.executeSocial({
-              email: identity.email,
-              provider,
-              firstName: identity.givenName,
-              lastName: identity.familyName,
-              fullName: identity.fullName
-            });
-            socialSignupCreated = true;
-            session = await this.loginUseCase.executeTrustedEmail(identity.email, context);
-          } else {
-            throw error;
-          }
-        }
-      } else {
-        session = await this.loginUseCase.executeTrustedEmail(identity.email, context);
-      }
-
+      const session = await this.loginUseCase.executeTrustedEmail(identity.email, context);
       const payload = new URLSearchParams();
       payload.set("refreshExpiresAt", session.refreshExpiresAt);
       payload.set("user", Buffer.from(JSON.stringify(session.user), "utf-8").toString("base64url"));
-      if (socialSignupCreated) payload.set("socialSignup", "1");
       if (statePayload.returnTo) payload.set("returnTo", statePayload.returnTo);
       const csrfToken = issueCsrfToken();
       setAccessCookie(res, session.token);
@@ -333,9 +290,11 @@ export class AuthController {
   }
 
 
-  private parseOAuthIntent(req: Request): OAuthIntent {
-    const rawIntent = String(req.query.intent ?? "login").toLowerCase();
-    return rawIntent === "signup" ? "signup" : "login";
+  private requireLoginIntent(req: Request) {
+    const intent = req.query.intent;
+    if (intent !== undefined && (typeof intent !== "string" || intent.toLowerCase() !== "login")) {
+      throw invitationRequired();
+    }
   }
 
   private parseSafeReturnTo(req: Request) {

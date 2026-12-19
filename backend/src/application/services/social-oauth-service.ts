@@ -1,7 +1,8 @@
-import { createHash, createPublicKey, randomBytes } from "node:crypto";
+import { createHash, createHmac, createPublicKey, randomBytes, timingSafeEqual } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { prisma } from "../../infrastructure/database/prisma/client.js";
 import { env } from "../../shared/config/env.js";
+import { deriveAuthKey } from "../../shared/security/auth-protection.js";
 import { AppError } from "../../shared/errors/app-error.js";
 
 export type SocialProvider = "google" | "apple";
@@ -68,7 +69,7 @@ export type OAuthFlowCreateInput = {
 
 type OAuthFlowConsumeInput = {
   stateHash: string;
-  browserBindingHash: string;
+  matchesBrowser: (challengeHash: string) => boolean;
   provider: SocialProvider;
   now: Date;
 };
@@ -97,7 +98,7 @@ export class PrismaOAuthFlowStore implements OAuthFlowStore {
       const flow = await tx.oauthFlow.findUnique({ where: { stateHash: input.stateHash } });
       if (!flow) return { status: "missing" };
       if (flow.provider !== input.provider) return { status: "provider_mismatch" };
-      if (flow.browserBindingHash !== input.browserBindingHash) return { status: "browser_mismatch" };
+      if (!input.matchesBrowser(flow.browserBindingHash)) return { status: "browser_mismatch" };
       if (flow.expiresAt <= input.now) return { status: "expired" };
       if (flow.consumedAt) return { status: "replayed" };
       if (flow.intent !== "login" && flow.intent !== "signup") return { status: "intent_invalid" };
@@ -106,7 +107,7 @@ export class PrismaOAuthFlowStore implements OAuthFlowStore {
         where: {
           id: flow.id,
           provider: input.provider,
-          browserBindingHash: input.browserBindingHash,
+          browserBindingHash: flow.browserBindingHash,
           consumedAt: null,
           expiresAt: { gt: input.now }
         },
@@ -140,6 +141,12 @@ const OAUTH_FLOW_TTL_MS = 10 * 60 * 1000;
 
 const randomToken = () => randomBytes(32).toString("base64url");
 const sha256Hex = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
+// The database stores a per-flow challenge digest, never the browser credential.
+// Only the server signs the context. A callback presents the resulting signature.
+const browserProof = (provider: SocialProvider, stateHash: string, challengeHash: string) =>
+  createHmac("sha256", deriveAuthKey("oauth-binding"))
+    .update(JSON.stringify([provider, stateHash, challengeHash]))
+    .digest("base64url");
 const sha256Base64Url = (value: string) => createHash("sha256").update(value, "utf8").digest("base64url");
 
 export class SocialOAuthService {
@@ -150,7 +157,9 @@ export class SocialOAuthService {
   async createState(provider: SocialProvider, intent: OAuthIntent = "login", returnTo?: string) {
     this.assertProviderConfigured(provider);
     const state = randomToken();
-    const browserBinding = randomToken();
+    const stateHash = sha256Hex(state);
+    const browserBindingHash = sha256Hex(randomToken());
+    const browserBinding = browserProof(provider, stateHash, browserBindingHash);
     const codeVerifier = provider === "google" ? randomToken() : null;
     const oidcNonce = randomToken();
     const now = new Date();
@@ -158,8 +167,8 @@ export class SocialOAuthService {
 
     await this.oauthFlowStore.purgeExpired(now);
     await this.oauthFlowStore.create({
-      stateHash: sha256Hex(state),
-      browserBindingHash: sha256Hex(browserBinding),
+      stateHash,
+      browserBindingHash,
       provider,
       intent,
       returnTo,
@@ -184,9 +193,14 @@ export class SocialOAuthService {
       throw new AppError("Callback OAuth non associato a questo browser", 400, "OAUTH_BROWSER_MISMATCH");
     }
 
+    const stateHash = sha256Hex(state);
+    const presented = Buffer.from(browserBinding, "utf8");
     const result = await this.oauthFlowStore.consume({
-      stateHash: sha256Hex(state),
-      browserBindingHash: sha256Hex(browserBinding),
+      stateHash,
+      matchesBrowser: challengeHash => {
+        const expected = Buffer.from(browserProof(provider, stateHash, challengeHash), "utf8");
+        return presented.length === expected.length && timingSafeEqual(presented, expected);
+      },
       provider,
       now: new Date()
     });

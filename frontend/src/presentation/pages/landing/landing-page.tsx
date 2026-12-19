@@ -91,7 +91,7 @@ const Reveal = ({ children, className = "", delay = 0, eager = false }: RevealPr
 
 const trackCta = (
   placement: string,
-  destination: "demo" | "signup" | "login",
+  destination: "demo" | "login",
   extra?: Record<string, string>
 ) => {
   trackPublicEvent("CTA_CLICK", { placement, destination, ...extra });
@@ -652,11 +652,11 @@ const PricingSection = () => {
                 <p className="fleetum-v3-pricing__target">{plan.target}</p>
                 <ul>{plan.features.map((feature) => <li key={feature}><Check size={16} aria-hidden="true" />{feature}</li>)}</ul>
                 <Link
-                  to={plan.code === "ENTERPRISE" ? "/demo" : "/signup"}
+                  to={`/demo?plan=${plan.code.toLowerCase()}`}
                   className="fleetum-v3-button is-plan"
-                  onClick={() => trackCta("pricing", plan.code === "ENTERPRISE" ? "demo" : "signup", { plan: plan.code.toLowerCase() })}
+                  onClick={() => trackCta("pricing", "demo", { plan: plan.code.toLowerCase() })}
                 >
-                  {plan.code === "ENTERPRISE" ? "Parla con noi" : "Inizia con Fleetum"} <ArrowRight size={17} aria-hidden="true" />
+                  Richiedi informazioni <ArrowRight size={17} aria-hidden="true" />
                 </Link>
               </article>
             </Reveal>

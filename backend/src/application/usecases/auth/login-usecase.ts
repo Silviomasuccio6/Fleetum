@@ -52,7 +52,7 @@ export class LoginUseCase {
     });
 
     if (candidates.length === 0) {
-      throw new AppError("Nessun utente associato a questo account social. Crea prima un account.", 404, "SOCIAL_USER_NOT_FOUND");
+      throw new AppError("Nessun utente associato a questo account social. L’accesso è su invito. Richiedi informazioni sul sito Fleetum.", 404, "SOCIAL_USER_NOT_FOUND");
     }
 
     if (candidates.length > 1) {

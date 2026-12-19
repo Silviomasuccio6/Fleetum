@@ -365,13 +365,16 @@ test("both first-layer notices link to the current edition with practical retent
   const page = await readFile(routeHtml("privacy"), "utf8");
   const cookie = await readFile(routeHtml("cookie"), "utf8");
   for (const html of [page, cookie]) {
-    assert.match(html, /Versione 2026-12-18/);
+    assert.match(html, html === page ? /Versione 2026-12-19/ : /Versione 2026-12-18/);
     assert.match(html, /mailto:info@fleetum.it/);
     assert.match(html, /Silvio Masuccio/);
   }
   for (const id of ["richieste-demo", "creazione-account", "trasferimenti", "conservazione", "diritti", "account-incompleti"]) {
     assert.ok(page.includes('id="' + id + '"'), id);
   }
+  assert.match(page, /Google non crea nuovi account Fleetum/);
+  assert.match(page, /L’accesso è su invito/);
+  assert.doesNotMatch(page, /Questo passaggio può creare un account/);
   assert.match(page, /30 giorni di inattività/);
   assert.match(page, /Resend/);
   assert.match(page, /OVHcloud/);

@@ -1,3 +1,4 @@
+import { getDemoHref } from "../../routes/public-home";
 import { FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuthStore } from "../../../application/stores/auth-store";
@@ -51,7 +52,7 @@ export const LoginPage = () => {
         {error && <Alert className="border-destructive/40 bg-destructive/10 text-destructive">{error}</Alert>}
         <Button type="submit">Accedi</Button>
         <Button type="button" variant="ghost" onClick={() => navigate("/forgot-password")}>Password dimenticata?</Button>
-        <Button type="button" variant="outline" onClick={() => navigate("/signup")}>Crea account</Button>
+        <a className="access-link" href={getDemoHref()} referrerPolicy="no-referrer">Richiedi informazioni</a>
       </form>
     </AuthShell>
   );

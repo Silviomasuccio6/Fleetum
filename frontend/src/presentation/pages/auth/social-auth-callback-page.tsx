@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuthStore } from "../../../application/stores/auth-store";
 import { authUseCases } from "../../../application/usecases/auth-usecases";
-import { trackPublicEvent } from "../../../application/usecases/public-analytics-usecases";
 import { isCompanyProfileReadyForBilling, tenantProfileUseCases } from "../../../application/usecases/tenant-profile-usecases";
 import type { User } from "../../../domain/entities/models";
 import { AccessShell, AccessNotice } from "../../components/layout/access-shell";
@@ -43,17 +42,7 @@ export const SocialAuthCallbackPage = () => {
         const user = await authUseCases.me() as User;
         if (cancelled) return;
         const returnTo = getSafeReturnTo(hashParams.get("returnTo"));
-        const socialSignupCreated = hashParams.get("socialSignup") === "1";
         setSession(user, true);
-        if (socialSignupCreated) {
-          // This URL hint is a consent-gated funnel metric, never proof of signup
-          // or authorization. Analytics failure must not interrupt authentication.
-          try {
-            trackPublicEvent("SIGNUP_COMPLETED", { source: "google", next: "company_onboarding" });
-          } catch {
-            // Browser storage or analytics availability cannot block login.
-          }
-        }
 
         let nextPath = returnTo;
         try {

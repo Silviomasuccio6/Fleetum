@@ -3,8 +3,8 @@ export const publicNotices = {
   "privacy": {
     "eyebrow": "Privacy",
     "title": "Informativa sulla privacy",
-    "intro": "Silvio Masuccio è il titolare per le visite al sito, le richieste di informazioni, la registrazione e la gestione degli accessi a Fleetum. Per domande o per esercitare i tuoi diritti puoi scrivergli direttamente.",
-    "revision": "2026-12-18",
+    "intro": "Silvio Masuccio è il titolare per le visite al sito, le richieste di informazioni, gli inviti e la gestione degli accessi a Fleetum. Per domande o per esercitare i tuoi diritti puoi scrivergli direttamente.",
+    "revision": "2026-12-19",
     "items": [
       [
         "Richieste di informazioni e demo",
@@ -13,17 +13,17 @@ export const publicNotices = {
       ],
       [
         "Creazione e gestione dell’account",
-        "Il modulo richiede i dati identificativi e di contatto dell’azienda, sede, dati fiscali e recapito telefonico aziendale. Per l’amministratore richiede nome, cognome, email e password. Per le aziende italiane è richiesta anche la PEC. Il telefono personale dell’amministratore e la visura sono facoltativi. Passare alla schermata successiva non crea un account. I dati compilati restano nella pagina fino all’invio finale o all’abbandono. La visura, se allegata, viene trasmessa dopo la creazione dell’account. Senza i dati richiesti non si completa la registrazione.",
+        "L’accesso è su invito. Per il primo amministratore di un autonoleggio usiamo i dati della richiesta dopo aver verificato il contatto. Per i collaboratori, nome, cognome, indirizzo email e ruolo sono indicati dall’amministratore dell’azienda che li invita. L’invito contiene un collegamento personale valido 7 giorni. Per completare l’attivazione conferma nome e cognome e imposta la password. Senza questi dati non puoi attivare il profilo. L’invito non avvia una prova né un abbonamento. L’accesso al gestionale richiede una licenza abilitata.",
         "creazione-account"
       ],
       [
         "Perché vengono trattati i dati",
-        "Per una richiesta fatta per te e per creare o gestire il tuo account, la finalità è dare seguito alla richiesta precontrattuale o al rapporto di servizio (art. 6.1.b GDPR). Quando rappresenti un’impresa, il trattamento dei tuoi recapiti professionali risponde all’interesse legittimo a gestire la relazione con l’impresa (art. 6.1.f). Le comunicazioni di servizio servono a gestire l’accesso e l’assistenza. La richiesta e l’iscrizione non ti iscrivono a comunicazioni promozionali.",
+        "Per una richiesta fatta per te e per creare o gestire il tuo account, la finalità è dare seguito alla richiesta precontrattuale o al rapporto di servizio (art. 6.1.b GDPR). Quando rappresenti un’impresa, il trattamento dei tuoi recapiti professionali risponde all’interesse legittimo a gestire la relazione con l’impresa (art. 6.1.f). Le comunicazioni di servizio servono a gestire l’accesso e l’assistenza. La richiesta e l’accettazione dell’invito non ti iscrivono a comunicazioni promozionali.",
         "finalita"
       ],
       [
         "Accesso con Google",
-        "Se scegli «Continua con Google», Google gestisce l’autenticazione. Al rientro riceviamo l’identificativo del profilo, l’email e, se disponibile, il nome. Questo passaggio può creare un account anche senza il modulo con password. Per l’accesso non chiediamo di leggere Gmail, Drive o Calendar.",
+        "Se scegli «Continua con Google», Google gestisce l’autenticazione. Al rientro riceviamo l’identificativo del profilo, l’email e, se disponibile, il nome. Puoi accedere con Google solo se hai già un account attivo associato a quell’indirizzo. Google non crea nuovi account Fleetum. Per l’accesso non chiediamo di leggere Gmail, Drive o Calendar.",
         "accesso-google"
       ],
       [
@@ -48,7 +48,7 @@ export const publicNotices = {
       ],
       [
         "Account non attivati",
-        "Se abbandoni il modulo prima dell’invio non crei un account tramite quel modulo. Per gli account creati che non completano l’attivazione prevediamo un riesame dopo 30 giorni di inattività. Prima della rimozione occorre controllare richieste di assistenza, attività recenti, pratiche aperte e obblighi di conservazione. Il riesame non cancella automaticamente l’account.",
+        "La sola richiesta di informazioni non crea un profilo. Per gli account creati che non completano l’attivazione prevediamo un riesame dopo 30 giorni di inattività. Prima della rimozione occorre controllare richieste di assistenza, attività recenti, pratiche aperte e obblighi di conservazione. Il riesame non cancella automaticamente l’account.",
         "account-incompleti"
       ],
       [

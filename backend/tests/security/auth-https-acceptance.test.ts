@@ -39,13 +39,14 @@ const newPassword = () => `Synthetic!${randomBytes(16).toString("hex")}9Aa`;
 class BrowserSession {
   cookies = new Map<string, string>();
   csrf = "";
+  bearer = "";
   clone() {
     const copy = new BrowserSession();
     copy.cookies = new Map(this.cookies);
     copy.csrf = this.csrf;
     return copy;
   }
-  async request(route: string, method = "GET", body?: unknown, withCsrf = true) {
+  async request(route: string, method = "GET", body?: unknown, withCsrf = true, platform = false) {
     const data = body === undefined ? undefined : JSON.stringify(body);
     const headers: Record<string, string | number> = { accept: "application/json", origin: baseUrl,
       "user-agent": "Fleetum synthetic HTTPS acceptance" };
@@ -53,10 +54,12 @@ class BrowserSession {
       headers["content-type"] = "application/json";
       headers["content-length"] = Buffer.byteLength(data);
     }
+    if (route === "/public/demo-request") headers["x-idempotency-key"] = randomUUID();
+    if (this.bearer) headers.authorization = "Bearer " + this.bearer;
     if (this.cookies.size) headers.cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
     if (withCsrf && this.csrf) headers["x-csrf-token"] = this.csrf;
     const result = await new Promise<{ status: number; body: any; setCookie: string[] }>((resolve, reject) => {
-      const req = https.request(`${baseUrl}/api${route}`, { method, headers, ca, rejectUnauthorized: true }, res => {
+      const req = https.request(`${baseUrl}${platform ? "/platform-api" : "/api"}${route}`, { method, headers, ca, rejectUnauthorized: true }, res => {
         const chunks: Buffer[] = [];
         res.on("data", chunk => chunks.push(Buffer.from(chunk)));
         res.on("end", () => {
@@ -121,6 +124,7 @@ async function cleanupFixtures() {
   await prisma.userRole.deleteMany({ where: { user: users } });
   await prisma.user.deleteMany({ where: users });
   await prisma.tenantSubscription.deleteMany({ where: users });
+  await prisma.site.deleteMany({ where: users });
   await prisma.tenantProfile.deleteMany({ where: users });
   await prisma.tenantBranding.deleteMany({ where: users });
   await prisma.tenantLegalSettings.deleteMany({ where: users });
@@ -145,9 +149,12 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
     process.env.APP_URL = baseUrl;
     process.env.BACKEND_PUBLIC_URL = baseUrl;
     process.env.CORS_ORIGIN = baseUrl;
+    process.env.PLATFORM_CORS_ORIGIN = baseUrl;
+    process.env.PLATFORM_ALLOWED_IPS = "127.0.0.1";
     // The development/test profile permits its synthetic Resend placeholder;
     // disabled is reserved for the strict staging profile. No transport runs.
     process.env.EMAIL_PROVIDER = "resend";
+    process.env.DEMO_LEAD_RECIPIENT_EMAIL = "inbox@example.invalid";
     process.env.PRIVACY_RETENTION_CRON_ENABLED = "false";
     process.env.PRIVACY_RETENTION_GLOBAL_ENABLED = "false";
     process.env.BILLING_DUNNING_CRON_ENABLED = "false";
@@ -183,7 +190,10 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
     const app = await import("../../src/app.js");
     prisma = (await import("../../src/infrastructure/database/prisma/client.js")).prisma;
     await prisma.$connect();
-    server.on("request", app.createApp());
+    const tenantApp = app.createApp();
+    const platformApp = app.createPlatformApp();
+    server.on("request", (req, res) =>
+      (req.url?.startsWith("/platform-api/") ? platformApp : tenantApp)(req, res));
   });
 
   beforeEach(async () => {
@@ -246,7 +256,7 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
     }
   });
 
-  it("links only the displayed registration notice to the account and keeps tenant receipts separate", async () => {
+  it("denies legacy and current public signup without storing data or issuing a session", async () => {
     const browser = new BrowserSession();
     const email = `registrazione-${randomUUID()}@fleetum-qa.invalid`;
     const payload = {
@@ -257,6 +267,34 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
         postalCode: "SW1A 1AA", email, phone: "+442079460000"
       }
     };
+    const before = await Promise.all([prisma.tenant.count(), prisma.privacyAcceptance.count(), prisma.emailQueue.count()]);
+    for (const privacyAccepted of [{ acknowledged: true, version: "2026-12-18" }, true, false]) {
+      const result = await browser.request("/auth/signup", "POST", { ...payload, privacyAccepted });
+      if (result.status === 201) tenantIds.push(result.body.tenantId);
+      assert.equal(result.status, 403);
+      assert.equal(result.body.error, "INVITATION_REQUIRED");
+      assert.deepEqual(result.setCookie, []);
+    }
+    assert.equal(await prisma.user.count({ where: { email } }), 0);
+    assert.deepEqual(await Promise.all([prisma.tenant.count(), prisma.privacyAcceptance.count(), prisma.emailQueue.count()]), before);
+  });
+
+  it("keeps historical signup receipts separate from tenant privacy acceptance", async () => {
+    const browser = new BrowserSession();
+    const email = `registrazione-${randomUUID()}@fleetum-qa.invalid`;
+    const payload = {
+      tenantName: "Nord Ovest Mobilità", firstName: "Qualità", lastName: "Operativa", email,
+      password: newPassword(), company: {
+        legalName: "Nord Ovest Mobilità", country: "GB", vatNumber: "GB123456789",
+        legalAddress: "10 Fleet Street", city: "London", province: "Greater London",
+        postalCode: "SW1A 1AA", email, phone: "+442079460000"
+      }
+    };
+    // Exercise compatibility below HTTP. Public creation is closed, including old browser tabs.
+    const { SignupUseCase } = await import("../../src/application/usecases/auth/signup-usecase.js");
+    const { PrismaUserRepository } = await import("../../src/infrastructure/repositories/prisma-user-repository.js");
+    const { signupSchema } = await import("../../src/interfaces/http/validators/auth-validators.js");
+    const legacy = new SignupUseCase(new PrismaUserRepository());
     for (const invalid of [
       { privacyAccepted: { acknowledged: false, version: "2026-12-18" } },
       { privacyAccepted: { acknowledged: true, version: "2099-01-01" } },
@@ -266,16 +304,13 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
       { privacyNoticeVersion: "2099-01-01", privacyAccepted: true },
       { privacyNoticeVersion: "2026-12-18", privacyAccepted: false }
     ]) {
-      const result = await browser.request("/auth/signup", "POST", { ...payload, ...invalid });
-      assert.equal(result.status, 422);
+      assert.equal(signupSchema.safeParse({ ...payload, ...invalid }).success, false);
       assert.equal(await prisma.user.count({ where: { email } }), 0);
     }
-    const created = await browser.request("/auth/signup", "POST", {
-      ...payload, privacyAccepted: { acknowledged: true, version: "2026-12-18" }
-    });
-    assert.equal(created.status, 201);
-    tenantIds.push(created.body.tenantId);
-    const where = { tenantId: created.body.tenantId, userId: created.body.user.id };
+    const created = await legacy.execute({ ...payload, privacyAccepted: true, privacyNoticeVersion: "2026-12-18" });
+    tenantIds.push(created.tenantId);
+    const where = { tenantId: created.tenantId, userId: created.user.id };
+    assert.equal((await browser.request("/auth/login", "POST", { email, password: payload.password })).status, 200);
     const receipts = await prisma.privacyAcceptance.findMany({ where, include: { notice: true } });
     assert.equal(receipts.length, 1);
     assert.equal(receipts[0].version, "signup-2026-12-18");
@@ -294,14 +329,11 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
     assert.equal((await browser.request("/auth/privacy/current")).body.accepted, true);
     assert.equal(await prisma.privacyAcceptance.count({ where }), 2);
 
-    const legacy = new BrowserSession();
-    const old = await legacy.request("/auth/signup", "POST", {
-      ...payload, email: `legacy-${randomUUID()}@fleetum-qa.invalid`, privacyAccepted: true
-    });
-    assert.equal(old.status, 201);
-    tenantIds.push(old.body.tenantId);
-    assert.equal(await prisma.privacyAcceptance.count({ where: { userId: old.body.user.id } }), 0);
-    assert.equal((await legacy.request("/auth/privacy/current")).body.accepted, false);
+    const old = await legacy.execute({ ...payload, email: `legacy-${randomUUID()}@fleetum-qa.invalid`, privacyAccepted: true });
+    tenantIds.push(old.tenantId);
+    assert.equal(await prisma.privacyAcceptance.count({ where: { userId: old.user.id } }), 0);
+    const session = await login({id: old.user.id, tenantId: old.tenantId, email: old.user.email, password: payload.password});
+    assert.equal((await session.browser.request("/auth/privacy/current")).body.accepted, false);
   });
 
   it("issues HttpOnly access/refresh and readable CSRF cookies and denies cookie writes without CSRF", async () => {
@@ -321,6 +353,30 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
     assert.equal(denied.body.error, "CSRF_INVALID");
     assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: target.id } })).firstName, before.firstName);
     assert.equal((await browser.request("/auth/profile", "PATCH", { firstName: "Changed", lastName: "Fixture" })).status, 200);
+  });
+
+  it("accepts existing tenant sessions and rotates them into protected cookies on refresh", async () => {
+    const { getCookieValue } = await import("../../src/interfaces/http/utils/auth-cookies.js");
+    const current = (await login(target)).browser;
+    const legacy = current.clone();
+    for (const name of ["fermi_access", "fermi_refresh"]) {
+      const value = current.cookies.get(name)!;
+      assert.ok(value.startsWith("fc1.") && value.length < 4000);
+      const old = getCookieValue({ headers: { cookie: name + "=" + value } } as any, name);
+      assert.ok(old && old !== value);
+      legacy.cookies.set(name, old);
+      const broken = current.clone();
+      broken.cookies.set(name, value.slice(0, -5));
+      const result = name === "fermi_access" ? await broken.request("/auth/me")
+        : await broken.request("/auth/refresh", "POST", {});
+      assert.equal(result.status, 401);
+    }
+    assert.equal((await legacy.request("/auth/me")).status, 200);
+    assert.equal((await legacy.request("/auth/refresh", "POST", {})).status, 200);
+    for (const name of ["fermi_access", "fermi_refresh"]) {
+      assert.ok(legacy.cookies.get(name)?.startsWith("fc1."));
+    }
+    assert.equal((await legacy.request("/auth/me")).status, 200);
   });
 
   it("a reset issued before suspension cannot change credentials, consume the token or reactivate the user", async () => {
@@ -470,6 +526,228 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
     } finally {
       await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${trigger}" ON "UserRole"`);
       await prisma.$executeRawUnsafe(`DROP FUNCTION "${trigger}"()`);
+    }
+  });
+
+  it("only Platform can invite a qualified company's first admin, without activating billing", async () => {
+    const { default: jwt } = await import("jsonwebtoken");
+    const { env } = await import("../../src/shared/config/env.js");
+    const consoleSession = new BrowserSession();
+    consoleSession.bearer = jwt.sign({
+      userId: "platform-admin", tenantId: "platform", platformAdmin: true, tokenType: "platform", credentialVersion: 0
+    }, env.PLATFORM_JWT_SECRET, { expiresIn: "5m" });
+    const email = `invito-${randomUUID()}@example.invalid`;
+    const visitor = new BrowserSession();
+    const demo = await visitor.request("/public/demo-request", "POST", {
+      email, fullName: "Ada Prova", companyName: "Auto Sintetiche", websiteUrl: "",
+      message: "Piano di interesse: Starter.", consentAnalytics: false
+    });
+    assert.equal(demo.status, 202);
+    const lead = await prisma.demoLead.findFirstOrThrow({ where: { email } });
+    assert.equal(lead.emailDeliveryStatus, "SENT");
+    assert.equal(await prisma.user.count({ where: { email } }), 0);
+    const route = "/demo-leads/" + lead.id + "/invite";
+    const body = { confirmEmail: email };
+    const invite = (session: BrowserSession, input: unknown = body) => session.request(route, "POST", input, false, true);
+    try {
+      assert.equal((await invite(new BrowserSession())).status, 401);
+      assert.equal((await invite((await login(admin)).browser)).status, 401);
+      assert.equal((await invite(consoleSession)).status, 409);
+      const qualify = await consoleSession.request("/demo-leads/" + lead.id, "PATCH", { status: "QUALIFIED" }, false, true);
+      assert.equal(qualify.status, 200);
+      assert.equal((await invite(consoleSession, { confirmEmail: "other@example.invalid" })).status, 409);
+      assert.equal((await invite(consoleSession, { ...body, role: "ADMIN" })).status, 422);
+      assert.equal(await prisma.user.count({ where: { email } }), 0);
+      const { EmailQueueService } = await import("../../src/infrastructure/email/email-queue-service.js");
+      const enqueue = EmailQueueService.prototype.enqueue;
+      const companies = await prisma.tenant.count({ where: { name: lead.companyName } });
+      try {
+        EmailQueueService.prototype.enqueue = async () => { throw new Error("Synthetic queue fault"); };
+        assert.equal((await invite(consoleSession)).status, 500);
+      } finally {
+        EmailQueueService.prototype.enqueue = enqueue;
+      }
+      assert.equal(await prisma.tenant.count({ where: { name: lead.companyName } }), companies);
+      assert.equal(await prisma.user.count({ where: { email } }), 0);
+      assert.equal(await prisma.emailQueue.count({ where: { recipient: email } }), 0);
+      assert.equal(await prisma.auditLog.count({ where: { action: "PLATFORM_OWNER_INVITED", resourceId: lead.id } }), 0);
+      const results = await Promise.all([invite(consoleSession), invite(consoleSession)]);
+      assert.deepEqual(results.map(r => r.status).sort(), [202, 409]);
+      const accepted = results.find(r => r.status === 202)!;
+      assert.deepEqual(accepted.body, { queued: true });
+      const users = await prisma.user.findMany({ where: { email }, include: { roles: { include: { role: true } } } });
+      assert.equal(users.length, 1);
+      const account = users[0];
+      tenantIds.push(account.tenantId);
+      assert.equal(account.status, "INVITED");
+      assert.deepEqual(account.roles.map(r => r.role.key), ["ADMIN"]);
+      const where = { tenantId: account.tenantId };
+      const license = await prisma.tenantSubscription.findUniqueOrThrow({ where });
+      assert.equal(license.status, "SUSPENDED");
+      assert.equal(license.provider, "local");
+      assert.equal(license.stripeSubscriptionId, null);
+      assert.equal(license.trialEndsAt, null);
+      assert.equal(await prisma.refreshSession.count({ where }), 0);
+      assert.equal(await prisma.privacyAcceptance.count({ where }), 0);
+      assert.equal(await prisma.auditLog.count({ where: { ...where, action: "PLATFORM_OWNER_INVITED" } }), 1);
+      const mail = await prisma.emailQueue.findMany({ where: { ...where, type: "USER_INVITATION", recipient: email } });
+      assert.equal(mail.length, 1);
+      const { emailSender } = await import("../../src/infrastructure/email/email-sender.js");
+      const send = emailSender.send;
+      let delivered = 0;
+      try {
+        emailSender.send = async input => {
+          assert.equal(input.to, email);
+          assert.ok(input.text === mail[0].body);
+          delivered++;
+          return { provider: "resend", id: "synthetic-" + randomUUID() };
+        };
+        const queue = new EmailQueueService();
+        for (let i = 0; i < 2; i++) await queue.processPending(new Date(), { ids: [mail[0].id] });
+      } finally {
+        emailSender.send = send;
+      }
+      assert.equal(delivered, 1);
+      assert.equal((await prisma.emailQueue.findUniqueOrThrow({ where: { id: mail[0].id } })).status, "SENT");
+      const link = new URL(mail[0].body.split("\n").find(line => line.includes("/accept-invite?"))!);
+      assert.equal(link.origin, new URL(env.APP_URL).origin);
+      const password = newPassword();
+      const input = { token: link.searchParams.get("token"), password, firstName: "Ada", lastName: "Prova" };
+      const invited = new BrowserSession();
+      assert.equal((await invited.request("/auth/accept-invite", "POST", input)).status, 200);
+      const done = await consoleSession.request(route, "GET", undefined, false, true);
+      assert.equal(done.status, 200);
+      assert.equal(done.body.state, "ACCEPTED");
+      assert.equal(done.body.canRevoke, false);
+      assert.equal(done.body.canReissue, false);
+      assert.equal((await invite(consoleSession, { ...body, operation: "REVOKE", revision: done.body.revision })).status, 409);
+      assert.equal((await invited.request("/auth/accept-invite", "POST", input)).status, 400);
+      assert.equal((await invited.request("/auth/login", "POST", { email, password })).body.error, "TENANT_INACTIVE");
+      assert.equal(await prisma.refreshSession.count({ where }), 0);
+      // Independent, explicit Platform actions on the synthetic company.
+      const tenantRoute = "/tenants/" + account.tenantId;
+      const edit = await consoleSession.request(tenantRoute + "/license", "PATCH", {
+        plan: "STARTER", seats: 3, status: "ACTIVE"
+      }, false, true);
+      assert.equal(edit.status, 200);
+      assert.equal((await invited.request("/auth/login", "POST", { email, password })).body.error, "TENANT_INACTIVE");
+      const enable = await consoleSession.request(tenantRoute + "/quick-action", "POST", {
+        action: "REACTIVATE_TENANT"
+      }, false, true);
+      assert.equal(enable.status, 200);
+      const activated = await prisma.tenantSubscription.findUniqueOrThrow({ where });
+      assert.equal(activated.status, "ACTIVE");
+      assert.equal(activated.provider, "local");
+      assert.equal(activated.stripeSubscriptionId, null);
+      const active = await login({ ...account, password });
+      assert.equal((await active.browser.request("/auth/me")).status, 200);
+      assert.equal((await active.browser.request("/auth/privacy/current")).body.accepted, false);
+      assert.equal((await active.browser.request("/auth/privacy/accept", "POST", { source: "banner" })).status, 200);
+      assert.equal((await active.browser.request("/auth/privacy/current")).body.accepted, true);
+      for (const city of ["Roma", "Milano"]) {
+        const site = await active.browser.request("/master-data/sites", "POST", {
+          name: "Filiale " + city, city, address: "Via di Prova"
+        });
+        assert.equal(site.status, 201);
+      }
+      const sites = await active.browser.request("/master-data/sites");
+      assert.equal(sites.status, 200);
+      assert.equal(sites.body.total, 2);
+      assert.deepEqual(sites.body.data.map((s: { city: string }) => s.city).sort(), ["Milano", "Roma"]);
+      assert.equal((await invite(consoleSession)).status, 409);
+      assert.equal((await prisma.demoLead.findUniqueOrThrow({ where: { id: lead.id } })).status, "QUALIFIED");
+    } finally {
+      await prisma.demoLead.delete({ where: { id: lead.id } });
+      if (lead.emailQueueId) await prisma.emailQueue.deleteMany({ where: { id: lead.emailQueueId } });
+    }
+  });
+
+  it("recovers only the original pending owner and never duplicates or revives an invitation", async () => {
+    const { default: jwt } = await import("jsonwebtoken");
+    const { env } = await import("../../src/shared/config/env.js");
+    const platform = new BrowserSession();
+    platform.bearer = jwt.sign({
+      userId: "platform-admin", tenantId: "platform", platformAdmin: true, tokenType: "platform", credentialVersion: 0
+    }, env.PLATFORM_JWT_SECRET, { expiresIn: "5m" });
+    const email = "owner-recovery-" + randomUUID() + "@example.invalid";
+    const lead = await prisma.demoLead.create({ data: {
+      fullName: "Ada Prova", companyName: "Filiale sintetica", status: "QUALIFIED", email
+    } });
+    const route = "/demo-leads/" + lead.id + "/invite";
+    const read = (client = platform) => client.request(route, "GET", undefined, false, true);
+    const change = (operation: "REISSUE" | "REVOKE", revision: string, confirmEmail = email, client = platform) =>
+      client.request(route, "POST", { confirmEmail, operation, revision }, false, true);
+    try {
+      assert.equal((await platform.request(route, "POST", { confirmEmail: email }, false, true)).status, 202);
+      const user = await prisma.user.findFirstOrThrow({ where: { email } });
+      tenantIds.push(user.tenantId);
+      const where = { tenantId: user.tenantId };
+      const tokenWhere = { userId: user.id, usedAt: null };
+      const firstMail = await prisma.emailQueue.findFirstOrThrow({ where });
+      const first = await read();
+      assert.equal(first.status, 200);
+      assert.equal(first.body.state, "PENDING");
+      assert.deepEqual(Object.keys(first.body).sort(), ["canReissue", "canRevoke", "expiresAt", "revision", "state"]);
+      const v1 = first.body.revision;
+      const ordinary = (await login(admin)).browser;
+      assert.equal((await read(ordinary)).status, 401);
+      assert.equal((await change("REVOKE", v1, email, ordinary)).status, 401);
+      assert.equal((await change("REISSUE", v1)).status, 409);
+      await prisma.emailQueue.update({ where: { id: firstMail.id }, data: { status: "FAILED" } });
+      assert.equal((await read()).body.state, "FAILED");
+      assert.equal((await change("REISSUE", v1, "other@example.invalid")).status, 409);
+      await prisma.demoLead.update({ where: { id: lead.id }, data: { archivedAt: new Date() } });
+      assert.equal((await change("REISSUE", v1)).status, 409);
+      await prisma.demoLead.update({ where: { id: lead.id }, data: { archivedAt: null } });
+      const { EmailQueueService } = await import("../../src/infrastructure/email/email-queue-service.js");
+      const enqueue = EmailQueueService.prototype.enqueue;
+      try {
+        EmailQueueService.prototype.enqueue = async () => { throw new Error("Synthetic queue fault"); };
+        assert.equal((await change("REISSUE", v1)).status, 500);
+      } finally {
+        EmailQueueService.prototype.enqueue = enqueue;
+      }
+      assert.equal((await read()).body.revision, v1);
+      assert.equal(await prisma.invitationToken.count({ where: tokenWhere }), 1);
+      const attempts = await Promise.all([change("REISSUE", v1), change("REISSUE", v1)]);
+      assert.deepEqual(attempts.map(r => r.status).sort(), [202, 409]);
+      assert.equal(await prisma.user.count({ where: { email } }), 1);
+      assert.equal(await prisma.emailQueue.count({ where }), 2);
+      assert.equal(await prisma.invitationToken.count({ where: tokenWhere }), 1);
+      const checkOld = async (body: string) => {
+        const token = new URL(body.split("\n").find(line => line.includes("/accept-invite?"))!).searchParams.get("token");
+        assert.ok(token);
+        assert.equal((await new BrowserSession().request("/auth/accept-invite", "POST", { token, password: newPassword() })).status, 400);
+      };
+      await checkOld(firstMail.body);
+      const v2 = (await read()).body.revision;
+      assert.notEqual(v2, v1);
+      assert.equal((await change("REVOKE", v1)).status, 409);
+      const second = await prisma.emailQueue.findFirstOrThrow({ where: { ...where, status: "PENDING" } });
+      await prisma.emailQueue.update({ where: { id: second.id }, data: { status: "SENT" } });
+      assert.equal((await read()).body.state, "SENT");
+      assert.equal((await change("REISSUE", v2)).status, 409);
+      await prisma.invitationToken.updateMany({ where: tokenWhere, data: { expiresAt: new Date(Date.now() - 60000) } });
+      assert.equal((await read()).body.state, "EXPIRED");
+      await prisma.tenant.update({ where: { id: user.tenantId }, data: { isActive: true } });
+      assert.equal((await change("REISSUE", v2)).status, 409);
+      await prisma.tenant.update({ where: { id: user.tenantId }, data: { isActive: false } });
+      assert.equal((await change("REISSUE", v2)).status, 202);
+      const third = await prisma.emailQueue.findFirstOrThrow({ where: { ...where, status: "PENDING" } });
+      const v3 = (await read()).body.revision;
+      assert.equal((await change("REVOKE", v3)).status, 200);
+      assert.equal((await read()).body.state, "REVOKED");
+      await checkOld(third.body);
+      assert.equal((await change("REISSUE", v3)).status, 409);
+      assert.equal((await change("REVOKE", v3)).status, 409);
+      assert.equal(await prisma.invitationToken.count({ where: tokenWhere }), 0);
+      assert.equal(await prisma.emailQueue.count({ where: { ...where, status: "PENDING" } }), 0);
+      assert.equal(await prisma.emailQueue.count({ where }), 3);
+      assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).status, "INVITED");
+      assert.equal((await prisma.tenantSubscription.findUniqueOrThrow({ where })).status, "SUSPENDED");
+      assert.equal(await prisma.refreshSession.count({ where }), 0);
+    } finally {
+      await prisma.demoLead.delete({ where: { id: lead.id } });
     }
   });
 

@@ -32,17 +32,21 @@ Per il sito pubblico usare solo `analytics/event` e `demo-request`. Mai chiamare
 
 ## 2. Autenticazione tenant: `/api/auth`
 
+Il browser tratta `fermi_access` e `fermi_refresh` come cookie opachi HttpOnly. I nuovi valori usano AES-256-GCM con chiavi distinte derivate da `JWT_SECRET` tramite HKDF. Solo la scadenza del token di accesso resta leggibile come indicazione per il rinnovo del client QA. Il backend verifica sempre il token e la sessione. Restano invariati Bearer, protezione CSRF e accesso Platform.
+
+La versione aggiornata accetta i cookie precedenti ancora validi e li sostituisce al rinnovo. Distribuire insieme le istanze che emettono e leggono i nuovi cookie. Un ritorno al backend precedente richiede un nuovo login per chi ha ricevuto il formato aggiornato. Un accesso Google o Apple avviato prima del cambio può dover ripartire durante i dieci minuti di validità dello stato, perché la prova del browser ora è legata a provider e stato tramite HMAC. Nessuna nuova variabile o migrazione.
+
 | Metodo | Path | Scopo |
 |---|---|---|
-| POST | `/signup` | crea tenant e owner |
+| POST | `/signup` | registrazione chiusa. Il vecchio modulo JSON riceve 403 `INVITATION_REQUIRED`, senza nuova sessione |
 | POST | `/login` | login tenant |
-| GET | `/google` | avvio Google OAuth |
+| GET | `/google` | avvio Google OAuth solo per login di utenti già abilitati |
 | GET | `/google/callback` | callback Google OAuth |
 | GET/POST | `/apple/callback` | callback Apple OAuth |
-| GET | `/apple` | avvio Apple OAuth |
+| GET | `/apple` | avvio Apple OAuth solo per login di utenti già abilitati, se configurato |
 | POST | `/forgot-password` | invia reset password tenant |
 | POST | `/reset-password` | applica reset tenant tramite token |
-| POST | `/accept-invite` | accetta invito utente |
+| POST | `/accept-invite` | consuma un invito valido una sola volta. Account, azienda e licenza hanno stati distinti |
 | POST | `/refresh` | ruota refresh token, limiter dedicato |
 | POST | `/logout` | logout sessione corrente |
 | GET | `/me` | profilo sessione |
@@ -169,7 +173,9 @@ Prima di ogni endpoint: IP allowlist. Dopo login: Bearer Platform JWT.
 | POST | `/auth/password-reset/confirm` | conferma OTP e nuova password |
 | GET | `/overview`, `/system-health`, `/security` | controllo prodotto e sicurezza |
 | GET | `/analytics/website`, `/demo-leads` | acquisizione e sito |
-| PATCH | `/demo-leads/:id` | aggiorna lead |
+| PATCH | `/demo-leads/:id` | aggiorna il contatto. Qualificarlo non invia email |
+| GET | `/demo-leads/:id/invite` | Solo sessione Platform. Restituisce stato, scadenza, revisione e azioni ammesse. Risposta privata senza cache, senza link o token. |
+| POST | `/demo-leads/:id/invite` | Solo Platform. Primo invito con `confirmEmail` per richiesta qualificata e non archiviata. Riemissione o revoca con lo stesso indirizzo, `operation` (`REISSUE` o `REVOKE`) e `revision` dell’ultima lettura. 202 per accodamento, 200 per revoca, 409 per conflitto o stato non ammesso, 422 per dati non validi. |
 | GET | `/tenants`, `/users`, `/events/recent` | tenant, utenti, audit |
 | GET | `/tenants/:id/profile`, `/tenants/:id/onboarding-status` | dettaglio azienda |
 | PATCH | `/tenants/:id/license`, `/tenants/:id/status` | piano e stato tenant |
@@ -185,3 +191,23 @@ Non esiste un prefisso `/v1` separato. Per evitare breaking change:
 2. mantenere compatibilita del payload frontend per una release;
 3. documentare richiesta, risposta, permesso e feature gate nello stesso PR;
 4. aggiornare test tenant isolation quando una nuova risorsa contiene `tenantId`.
+
+## Accesso su invito
+
+1. Il sito invia una richiesta. In Platform, aprire **Richieste demo** e verificare tramite un canale conosciuto che il referente possa amministrare l'azienda e che questa non esista già. Per un collaboratore di un'azienda attiva usare **Utenti** nel gestionale.
+2. Qualificare la richiesta. Scegliere **Invita amministratore**, riscrivere l'indirizzo e confermare. Un invio crea insieme azienda inattiva, licenza locale sospesa, utente invitato, collegamento di sette giorni e messaggio in coda. Nessuna prova o spesa. La richiesta mantiene lo stato commerciale scelto.
+3. In **Richieste demo** scegliere **Gestisci invito**. Se una risposta è incerta, chiudere la scheda e riaprire i dettagli per leggere lo stato prima di decidere. Una revisione superata richiede una nuova lettura. Ogni azione richiede di riscrivere il recapito.
+
+   | Esito | Azione |
+   |---|---|
+   | In coda | Attendere il tentativo già previsto. Per un destinatario errato intervenire subito con la revoca. |
+   | Email accettata dal servizio | Verificare anche la consegna in casella per un test. Finché il link è valido, nessuna riemissione. |
+   | Invio fallito o link scaduto | Verificare identità e recapito. **Riemetti invito** disattiva il link precedente e accoda un nuovo invito valido sette giorni per lo stesso utente e la stessa azienda. L’operazione richiede richiesta qualificata, azienda inattiva, licenza locale sospesa, amministratore ancora invitato e messaggio non in elaborazione. |
+   | Indirizzo errato o richiesta ritirata | Per un invito ancora aperto scegliere **Revoca invito** e confermare. Il link perde validità anche se l’email è già partita. La revoca è definitiva. Mantenere l’azienda inattiva e inoltrare all’assistenza l’eventuale rettifica o segnalazione di recapito improprio. |
+   | Revocato, stato non ricostruibile o richiesta assente dall’elenco delle ultime 100 | Verificare con assistenza usando solo il riferimento interno. Escludere duplicazioni di account e richieste. Se il link non è certamente disattivato, chiedere un controllo tecnico urgente. |
+   | Accettato | Nessuna ulteriore modifica dell’invito. In caso di contestazione mantenere sospesa l’abilitazione e verificare separatamente gli accessi. |
+
+4. L'invitato apre il collegamento e imposta la password. In Platform verificare il piano concordato, rendere attiva la licenza e scegliere **Riattiva cliente** quando si intende dare accesso. L'azione rapida può anche attivare una licenza sospesa. Per il pilota eseguire su dati fittizi, senza aprire Stripe.
+5. Controllare l'accesso, la presa visione richiesta dal gestionale e le sedi. Nessuna delle azioni costituisce consenso alle statistiche. Applicare la [procedura di riesame](../privacy/data-retention-deletion-policy.md).
+
+Prova sintetica in `backend/tests/security/auth-https-acceptance.test.ts` con trasporto email in memoria e database temporaneo. I vecchi collegamenti a `/signup` offrono contatto e login. Le richieste OAuth di registrazione vengono respinte, comprese quelle ancora in corso.

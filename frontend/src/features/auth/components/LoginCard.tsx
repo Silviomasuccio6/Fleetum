@@ -1,3 +1,4 @@
+import { getDemoHref } from "../../../presentation/routes/public-home";
 import { FormEvent, MouseEvent as ReactMouseEvent, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuthStore } from "../../../application/stores/auth-store";
@@ -261,15 +262,10 @@ export const LoginCard = () => {
 
 
           <p className="premium-login-signup-text">
-            Non hai un account?
-            <button
-              type="button"
-              data-cursor="hover"
-              className="premium-login-link"
-              onClick={() => navigate("/signup")}
-            >
-              Crea account e scegli piano →
-            </button>
+            Accesso su invito.{" "}
+            <a data-cursor="hover" className="premium-login-link" href={getDemoHref()} referrerPolicy="no-referrer">
+              Richiedi informazioni →
+            </a>
           </p>
           <p className="premium-login-signup-text !mt-2 text-[11px] leading-5">
             Accedendo confermi di aver letto l'{" "}

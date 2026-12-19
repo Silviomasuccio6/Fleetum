@@ -12,7 +12,6 @@ import { ManageProfileUseCase } from "../../../application/usecases/auth/manage-
 import { ImportMasterDataUseCase } from "../../../application/usecases/master-data/import-master-data-usecase.js";
 import { RequestPasswordResetUseCase } from "../../../application/usecases/auth/request-password-reset-usecase.js";
 import { ResetPasswordUseCase } from "../../../application/usecases/auth/reset-password-usecase.js";
-import { SignupUseCase } from "../../../application/usecases/auth/signup-usecase.js";
 import { SendReminderUseCase } from "../../../application/usecases/reminders/send-reminder-usecase.js";
 import { ManageSitesUseCases } from "../../../application/usecases/sites/manage-sites-usecases.js";
 import { GetDashboardStatsUseCase } from "../../../application/usecases/stats/get-dashboard-stats-usecase.js";
@@ -153,7 +152,6 @@ const detectBrowser = (userAgent = "") => {
   return "Other";
 };
 
-const signupUseCase = new SignupUseCase(userRepo);
 const loginUseCase = new LoginUseCase(userRepo, tokenService, licensePolicyService, authSessionService);
 const requestPasswordResetUseCase = new RequestPasswordResetUseCase(emailQueueService);
 const resetPasswordUseCase = new ResetPasswordUseCase();
@@ -172,7 +170,6 @@ export const reminderCronUseCase = reminderUseCase;
 export const emailQueueCronService = emailQueueService;
 
 const authController = new AuthController(
-  signupUseCase,
   loginUseCase,
     requestPasswordResetUseCase,
     resetPasswordUseCase,
