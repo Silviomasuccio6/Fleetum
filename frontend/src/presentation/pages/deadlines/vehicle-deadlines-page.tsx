@@ -93,7 +93,7 @@ export const VehicleDeadlinesPage = () => {
  const load=async()=>{
   const current=++sequence.current;if(!canRead)return;
   setLoading(true);setError(null);
-  try{const result=await masterDataUseCases.listVehicleDeadlines(params()) as DeadlineResponse;if(current!==sequence.current)return;setRows(result.data??[]);setKpis(result.kpis??null)}
+  try{const result=await masterDataUseCases.listVehicleDeadlines({...params(),includeAll:true,limit:2000}) as DeadlineResponse;if(current!==sequence.current)return;setRows(result.data??[]);setKpis(result.kpis??null)}
   catch(e){if(current===sequence.current)setError((e as Error).message)}finally{if(current===sequence.current)setLoading(false)}
  };
  useEffect(()=>{void load()},[canRead,identity]);
@@ -110,7 +110,7 @@ export const VehicleDeadlinesPage = () => {
   {key:"km",label:"Manutenzione",render:(r:DeadlineRow)=><><strong>{r.remainingKm==null?"Non disponibile":`${formatKm(r.remainingKm)} km residui`}</strong><small>{formatKm(r.currentKm)} km attuali · ogni {formatKm(r.maintenanceIntervalKm)} km</small></>},
   {key:"revision",label:"Revisione",render:(r:DeadlineRow)=><>{formatMonthYear(r.revisionDueAt)}<small>Ultima revisione: {formatDate(r.lastRevisionAt)}</small><small>{r.daysToRevision==null?"Scadenza non disponibile":r.daysToRevision<0?`Scaduta da ${Math.abs(r.daysToRevision)} giorni`:`Fra ${r.daysToRevision} giorni`}</small></>},
   {key:"status",label:"Urgenza",render:(r:DeadlineRow)=><><Badge variant={severityBadgeVariant(r.severity)}>{deadlineStatus[r.status]}</Badge><small>Priorità {deadlineSeverity[r.severity]}</small><small>{r.actions.join(" · ")||"Nessuna azione richiesta"}</small></>},
-  {key:"actions",label:"Calendario",render:(r:DeadlineRow)=>canWrite?<Button variant="outline" disabled={busy||loading} onClick={()=>void sync(r.vehicleId)}>{syncingVehicleId===r.vehicleId?"Sincronizzazione...":"Segna nel calendario"}</Button>:<span className="operations-hint">Sola lettura</span>}
+  {key:"actions",label:"Calendario",render:(r:DeadlineRow)=>r.status==="OK"?<span aria-hidden="true">—</span>:canWrite?<Button variant="outline" disabled={busy||loading} onClick={()=>void sync(r.vehicleId)}>{syncingVehicleId===r.vehicleId?"Sincronizzazione...":"Segna nel calendario"}</Button>:<span className="operations-hint">Sola lettura</span>}
  ];
  if(!canRead)return <section className="operations-workspace"><h1>Scadenziario veicoli</h1><p>Il tuo ruolo non consente l’accesso ai veicoli.</p></section>;
  return (

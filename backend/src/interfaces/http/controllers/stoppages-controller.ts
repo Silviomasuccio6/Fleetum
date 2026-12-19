@@ -340,7 +340,8 @@ export class StoppagesController {
       .trim();
 
     return {
-      cleanDescription,
+      // Strip internal task markers only from read/export text, never from the stored binding.
+      cleanDescription: cleanImportedCalendarText(cleanDescription),
       googleEventId,
       appleUid
     };

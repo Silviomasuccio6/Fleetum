@@ -16,7 +16,7 @@ function harness(kind:'maintenance'|'deadlines'|'calendar',permissions=['*'],ini
   const body=(declaration.initializer as import('typescript').ArrowFunction).body as import('typescript').Block;
   const guard=body.statements.find(s=>ts.isIfStatement(s)&&s.expression.getText(parsed).replace(/\s/g,'')==='!canRead');
   const point=guard??body.statements.filter(ts.isReturnStatement).at(-1)!;
-  const pos=point.getFullStart();source=source.slice(0,pos)+`\nexpose({${kind==='maintenance'?'loadMaintenances,onSubmit':'load'}});`+source.slice(pos);
+  const pos=point.getFullStart();source=source.slice(0,pos)+`\nexpose({${kind==='maintenance'?'loadMaintenances,onSubmit':'load,activeAlerts,setShowAll'}});`+source.slice(pos);
  }
 
  const states:any[]=[],pending:any[]=[],refs:any[]=[],effects:any[]=[];let index=0,refIndex=0,functions:any;const api=new Proxy({},{get:(_,method)=> (...args:any[])=>new Promise((resolve,reject)=>pending.push({method,args,resolve,reject}))});
@@ -68,3 +68,22 @@ test("calendar labels and month names translate in both directions",()=>{assert.
 test('changing calendar filters does not unlock a pending mutation',async()=>{const filters={search:'old',status:'',siteId:'',workshopId:''};const h=harness('calendar',['*'],{},filters);const first=h.functions.addEvent({title:'First',date:'2026-10-24',start:'10:00',end:'11:00'});filters.search='new';h.render();h.effects.find((e:any)=>e.deps.includes(JSON.stringify(filters))).fn();const second=h.functions.addEvent({title:'Duplicate'});assert.equal(h.pending.length,1);assert.equal(await second,null);h.pending[0].resolve({data:{id:'one',start:'2026-10-24T10:00:00Z',end:'2026-10-24T11:00:00Z'}});await first});
 
 test('calendar mutation refreshes with the newest filters',async()=>{const filters={search:'old',status:'',siteId:'',workshopId:''};const h=harness('calendar',['*'],{},filters);const first=h.functions.addEvent({title:'First',date:'2026-10-24',start:'10:00',end:'11:00'});filters.search='new';h.render();h.effects.find((e:any)=>e.deps.includes(JSON.stringify(filters))).fn();const range=h.functions.loadRange(new Date('2026-10-01'),new Date('2026-10-31'));h.pending[1].resolve({data:[]});h.pending[2].resolve({data:[]});await new Promise(resolve=>setImmediate(resolve));h.pending[3].resolve({data:[],total:0});await range;h.pending[0].resolve({data:{id:'one',start:'2026-10-24T10:00:00Z',end:'2026-10-24T11:00:00Z'}});await new Promise(resolve=>setImmediate(resolve));h.pending[4].resolve({data:[]});h.pending[5].resolve({data:[]});await new Promise(resolve=>setImmediate(resolve));assert.equal(h.pending[6].args[0].search,'new');h.pending[6].resolve({data:[],total:0});await first});
+
+test('healthy vehicles can be shown and hidden without changing active alerts', async () => {
+ const h=harness('deadlines');
+ const loading=h.functions.load();
+ const requested=h.pending[0].args[0];
+ assert.equal(requested.includeAll,true);
+ const rows=[{vehicleId:'due',status:'IN_SCADENZA'},{vehicleId:'ok',status:'OK'}];
+ h.pending[0].resolve({data:rows,kpis:{total:1}});
+ await loading;
+ h.render();
+ assert.deepEqual(h.functions.activeAlerts,[rows[0]]);
+ h.functions.setShowAll(true);
+ h.render();
+ assert.deepEqual(h.functions.activeAlerts,rows);
+ h.functions.setShowAll(false);
+ h.render();
+ assert.deepEqual(h.functions.activeAlerts,[rows[0]]);
+ assert.equal(h.pending.length,1);
+});
