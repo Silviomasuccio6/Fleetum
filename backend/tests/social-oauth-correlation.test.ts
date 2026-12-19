@@ -62,14 +62,14 @@ class MemoryOAuthFlowStore implements OAuthFlowStore {
 
   async consume(input: {
     stateHash: string;
-    browserBindingHash: string;
+    matchesBrowser: (challengeHash: string) => boolean;
     provider: "google" | "apple";
     now: Date;
   }) {
     const flow = this.flows.get(input.stateHash);
     if (!flow) return { status: "missing" as const };
     if (flow.provider !== input.provider) return { status: "provider_mismatch" as const };
-    if (flow.browserBindingHash !== input.browserBindingHash) return { status: "browser_mismatch" as const };
+    if (!input.matchesBrowser(flow.browserBindingHash)) return { status: "browser_mismatch" as const };
     if (flow.expiresAt <= input.now) return { status: "expired" as const };
     if (flow.consumedAt) return { status: "replayed" as const };
 
@@ -204,8 +204,12 @@ test("OAuth browser proofs are keyed and scoped to the provider and login state"
     const saved = records.at(-1)!;
     const key = Buffer.from(hkdfSync("sha256", secret, "fleetum:auth:v1", "oauth-binding", 32));
     const expected = createHmac("sha256", key)
-      .update(JSON.stringify([provider, flow.state, flow.browserBinding])).digest("hex");
-    assert.ok(saved.browserBindingHash === expected);
+      .update(JSON.stringify([provider, saved.stateHash, saved.browserBindingHash])).digest("base64url");
+    assert.ok(flow.browserBinding === expected);
+    await assert.rejects(
+      () => service.consumeState(provider, flow.state, saved.browserBindingHash),
+      (error: any) => error?.code === "OAUTH_BROWSER_MISMATCH"
+    );
     assert.equal((await service.consumeState(provider, flow.state, flow.browserBinding)).provider, provider);
   }
 });

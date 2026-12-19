@@ -31,7 +31,7 @@ describe("OAuth flow persistence", () => {
     await prisma.$disconnect();
   });
 
-  it("stores a state digest and keyed browser proof and atomically permits one callback", async () => {
+  it("stores only challenge digests, verifies the browser proof and atomically permits one callback", async () => {
     const service = new SocialOAuthService();
     const flow = await service.createState("google", "login", `/${runId}/return`);
     const stored = await prisma.oauthFlow.findUniqueOrThrow({ where: { stateHash: stateHash(flow.state) } });
@@ -41,8 +41,12 @@ describe("OAuth flow persistence", () => {
     assert.equal(stored.stateHash, stateHash(flow.state));
     const key = Buffer.from(hkdfSync("sha256", env.JWT_SECRET, "fleetum:auth:v1", "oauth-binding", 32));
     const expectedProof = createHmac("sha256", key)
-      .update(JSON.stringify(["google", flow.state, flow.browserBinding])).digest("hex");
-    assert.ok(stored.browserBindingHash === expectedProof);
+      .update(JSON.stringify(["google", stored.stateHash, stored.browserBindingHash])).digest("base64url");
+    assert.ok(flow.browserBinding === expectedProof);
+    await assert.rejects(
+      () => service.consumeState("google", flow.state, stored.browserBindingHash),
+      (error: any) => error?.code === "OAUTH_BROWSER_MISMATCH"
+    );
     assert.notEqual(stored.browserBindingHash, stateHash(flow.browserBinding));
     assert.equal(stored.consumedAt, null);
     assert.ok(stored.codeVerifier);
