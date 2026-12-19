@@ -576,11 +576,11 @@ const PricingMatrix = () => {
               <p className="fleetum-vertical-pricing__target">{copy.target}</p>
               <ul>{copy.features.map((feature) => <li key={feature}><Check size={15} aria-hidden="true" /> {feature}</li>)}</ul>
               <Link
-                to={code === "ENTERPRISE" ? "/demo" : "/signup"}
+                to={`/demo?plan=${code.toLowerCase()}`}
                 className="fleetum-v3-button is-primary"
-                onClick={() => trackPublicEvent("CTA_CLICK", { placement: "pricing_matrix", destination: code === "ENTERPRISE" ? "demo" : "signup", plan: code.toLowerCase(), billingCycle: cycle })}
+                onClick={() => trackPublicEvent("CTA_CLICK", { placement: "pricing_matrix", destination: "demo", plan: code.toLowerCase(), billingCycle: cycle })}
               >
-                {code === "ENTERPRISE" ? "Parla con noi" : "Inizia con Fleetum"} <ArrowRight size={16} aria-hidden="true" />
+                Richiedi informazioni <ArrowRight size={16} aria-hidden="true" />
               </Link>
             </article>
           );

@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../../infrastructure/database/prisma/client.js";
 import { assertCompanyResourceView } from "../../infrastructure/auth/company-resource-access.js";
 import {
@@ -117,8 +118,8 @@ export class TenantProfileService {
   async ensureDefaultsForTenant(input: {
     tenantId: string;
     company?: Partial<SignupCompanyInput> | null;
-  }) {
-    await prisma.tenantBranding.upsert({
+  }, db: Prisma.TransactionClient = prisma) {
+    await db.tenantBranding.upsert({
       where: { tenantId: input.tenantId },
       create: {
         tenantId: input.tenantId,
@@ -129,7 +130,7 @@ export class TenantProfileService {
       update: {}
     });
 
-    await prisma.tenantLegalSettings.upsert({
+    await db.tenantLegalSettings.upsert({
       where: { tenantId: input.tenantId },
       create: {
         tenantId: input.tenantId,

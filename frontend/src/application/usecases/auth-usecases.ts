@@ -1,26 +1,6 @@
 import { httpClient } from "../../infrastructure/api/http-client";
-import type { TenantCompanyProfilePayload } from "./tenant-profile-usecases";
 
 export const authUseCases = {
-  signup: (input: {
-    tenantName: string;
-    firstName: string;
-    lastName: string;
-    email: string;
-    password: string;
-    phone?: string;
-    adminRole?: string;
-    privacyAccepted: { acknowledged: boolean; version: string };
-    company?: Partial<TenantCompanyProfilePayload>;
-  }) =>
-    httpClient.post<{
-      tenantId: string;
-      refreshExpiresAt: string;
-      user: any;
-      csrfToken: string;
-      requiresBilling: boolean;
-      next: "/activate";
-    }>("/auth/signup", input),
   login: (input: { email: string; password: string }) =>
     httpClient.post<{ refreshExpiresAt: string; user: any; csrfToken: string }>("/auth/login", input),
   forgotPassword: (email: string) => httpClient.post("/auth/forgot-password", { email }),

@@ -1,3 +1,4 @@
+import { getPublicHomeHref } from "../../routes/public-home";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { authUseCases } from "../../../application/usecases/auth-usecases";
@@ -34,7 +35,7 @@ export const AcceptInvitePage = () => {
       if (!alive.current || currentToken.current !== token) return;
       completed.current = true; formElement.reset();
       try { clearConsumedAccessToken(location.search); } catch { /* A consumed token cannot be replayed even if history is unavailable. */ }
-      setMessage("Invito accettato. Il tuo account è pronto per l’accesso.");
+      setMessage("Invito accettato. Puoi accedere se la licenza dell’azienda è attiva.");
     } catch (e) {
       if (!alive.current || currentToken.current !== token) return;
       if ((e as {code?:string}).code === "INVALID_INVITE") { completed.current = true; setLinkUnavailable(true); setError(null); }
@@ -47,6 +48,7 @@ export const AcceptInvitePage = () => {
       <fieldset className="access-fields" disabled={busy}><div className="access-field"><label htmlFor="invite-firstName">Nome</label><input id="invite-firstName" name="firstName" autoComplete="given-name" required minLength={2} aria-invalid={Boolean(fieldErrors.firstName)} aria-describedby={fieldErrors.firstName ? "invite-firstName-error" : undefined}/>{fieldErrors.firstName ? <p className="access-field-error" id="invite-firstName-error">{fieldErrors.firstName}</p> : null}</div><div className="access-field"><label htmlFor="invite-lastName">Cognome</label><input id="invite-lastName" name="lastName" autoComplete="family-name" required minLength={2} aria-invalid={Boolean(fieldErrors.lastName)} aria-describedby={fieldErrors.lastName ? "invite-lastName-error" : undefined}/>{fieldErrors.lastName ? <p className="access-field-error" id="invite-lastName-error">{fieldErrors.lastName}</p> : null}</div>
         <AccessPassword id="invite-password" error={fieldErrors.password} description={passwordRequirements}/>
         <AccessPassword id="invite-confirmPassword" name="confirmPassword" label="Conferma password" error={fieldErrors.confirmPassword}/>
+        <p className="access-hint">Usiamo nome, cognome, email e password per gestire l’accesso. <a className="access-link" href={getPublicHomeHref() + "privacy#creazione-account"} target="_blank" rel="noopener noreferrer">Informativa privacy</a></p>
         <Button type="submit">{busy ? "Salvataggio in corso…" : "Attiva account"}</Button>
       </fieldset>
       <Link className="access-link" to={getAccessLoginPath(location.search)}>Torna al login</Link>

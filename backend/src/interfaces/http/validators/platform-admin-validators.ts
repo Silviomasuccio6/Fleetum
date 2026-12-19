@@ -78,3 +78,7 @@ export const updateDemoLeadSchema = z.object({
 });
 
 export const demoLeadIdSchema = z.string().trim().min(1).max(120).regex(/^[a-zA-Z0-9_-]+$/);
+
+export const inviteOwnerSchema = z.object({
+  confirmEmail: z.string().trim().email().max(320)
+}).strict();

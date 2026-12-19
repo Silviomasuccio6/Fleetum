@@ -105,7 +105,6 @@ const responseRecorder = () => {
 
 const buildController = (service: SocialOAuthService, onLogin: () => void) =>
   new AuthController(
-    {} as any,
     {
       executeTrustedEmail: async () => {
         onLogin();
@@ -579,3 +578,31 @@ test("OAuth start routes reuse the persistent authentication rate limiter", () =
     assert.equal(layer.route.stack[0].handle, authRateLimit);
   }
 });
+
+for (const provider of ["google", "apple"] as const) {
+  test(provider + " signup is denied before provider contact and on in-flight callbacks", async () => {
+    const service = new SocialOAuthService(new MemoryOAuthFlowStore());
+    const pending = await service.createState(provider, "signup");
+    let starts = 0, exchanges = 0, logins = 0;
+    const original = service.createState.bind(service);
+    service.createState = (...args) => { starts++; return original(...args); };
+    service.exchangeCode = async () => { exchanges++; throw new Error("unexpected exchange"); };
+    const controller = buildController(service, () => { logins++; });
+    const response = responseRecorder();
+    const start = provider === "google" ? controller.googleAuthStart : controller.appleAuthStart;
+    const callback = provider === "google" ? controller.googleAuthCallback : controller.appleAuthCallback;
+    await start({ query: { intent: "SiGnUp" } } as any, response.response);
+    assert.equal(starts, 0);
+    const req = callbackRequest(pending.state, pending.browserBinding);
+    req.headers.cookie = getOAuthCorrelationCookieName(provider, pending.state) + "=" + encodeURIComponent(pending.browserBinding);
+    await callback(req as any, response.response);
+    assert.equal(exchanges, 0);
+    assert.equal(logins, 0);
+    assert.equal(response.redirects.length, 2);
+    for (const url of response.redirects) {
+      assert.match(new URLSearchParams(new URL(url).hash.slice(1)).get("error") ?? "", /invito/i);
+    }
+    assert.deepEqual(response.cookies, []);
+    await assert.rejects(service.consumeState(provider, pending.state, pending.browserBinding), /già utilizzato|replay/i);
+  });
+}

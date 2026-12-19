@@ -1,3 +1,4 @@
+import { inviteCompanyOwner } from "../../../application/services/platform-owner-invitation.js";
 import { Request, Response } from "express";
 import { PlatformSessionService, platformSessionService } from "../../../application/services/platform-session-service.js";
 import { PlatformAdminService } from "../../../application/services/platform-admin-service.js";
@@ -7,6 +8,7 @@ import { getClientIp } from "../../../shared/utils/ip.js";
 import { AppError } from "../../../shared/errors/app-error.js";
 import {
   demoLeadIdSchema,
+  inviteOwnerSchema,
   invoiceIdSchema,
   platformLoginSchema,
   platformPasswordResetConfirmSchema,
@@ -138,6 +140,13 @@ export class PlatformAdminController {
   demoLeads = async (_req: Request, res: Response) => {
     const result = await this.consoleService.listDemoLeads();
     res.json(result);
+  };
+
+  inviteOwner = async (req: Request, res: Response) => {
+    const id = demoLeadIdSchema.parse(req.params.id);
+    const { confirmEmail } = inviteOwnerSchema.parse(req.body);
+    const result = await inviteCompanyOwner(id, confirmEmail, req.auth!.userId);
+    res.status(202).json(result);
   };
 
   updateDemoLead = async (req: Request, res: Response) => {

@@ -220,6 +220,7 @@ export type PlatformWebsiteAnalytics = {
 };
 
 export type PlatformDemoLead = {
+  ownerInvitationIssued?: boolean;
   id: string;
   companyName: string;
   fullName: string;
@@ -441,6 +442,17 @@ export const platformAdminUseCases = {
     const data = await response.json();
     if (!response.ok) throw toPlatformError(response, data, "Impossibile caricare richieste demo");
     return data as { data: PlatformDemoLead[] };
+  },
+  inviteCompanyOwner: async (id: string, confirmEmail: string) => {
+    const response = await platformFetch(`${apiBase}/demo-leads/${encodeURIComponent(id)}/invite`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ confirmEmail })
+    });
+    const data = await response.json();
+    if (response.status !== 202 || data.queued !== true) {
+      throw toPlatformError(response, data, "Impossibile preparare l’invito");
+    }
   },
   updateDemoLead: async (id: string, status: PlatformDemoLead["status"]) => {
     const response = await platformFetch(`${apiBase}/demo-leads/${id}`, {

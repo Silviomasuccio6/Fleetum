@@ -348,6 +348,8 @@ export const PlatformAdminPage = () => {
   const [events, setEvents] = useState<EventRow[]>([]);
   const [overview, setOverview] = useState<PlatformOverview | null>(null);
   const [websiteAnalytics, setWebsiteAnalytics] = useState<PlatformWebsiteAnalytics | null>(null);
+  const [ownerInvite, setOwnerInvite] = useState<PlatformDemoLead | null>(null);
+  const [inviteError, setInviteError] = useState("");
   const [demoLeads, setDemoLeads] = useState<PlatformDemoLead[]>([]);
   const [systemHealth, setSystemHealth] = useState<PlatformSystemHealth | null>(null);
   const [securityOverview, setSecurityOverview] = useState<PlatformSecurityOverview | null>(null);
@@ -858,6 +860,34 @@ export const PlatformAdminPage = () => {
     }
   };
 
+  const inviteOwner = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!ownerInvite) return;
+    const key = `lead:${ownerInvite.id}`;
+    if (operationLocks.current.has(key)) return;
+    const email = String(new FormData(event.currentTarget).get("confirmEmail") ?? "").trim();
+    if (email.toLowerCase() !== ownerInvite.email.trim().toLowerCase()) {
+      setInviteError("L’indirizzo non corrisponde alla richiesta.");
+      return;
+    }
+    operationLocks.current.add(key);
+    setPendingOperations(old => ({ ...old, [key]: true }));
+    setInviteError("");
+    try {
+      await platformAdminUseCases.inviteCompanyOwner(ownerInvite.id, email);
+      setDemoLeads(old => old.map(item => item.id === ownerInvite.id ? { ...item, ownerInvitationIssued: true } : item));
+      setOwnerInvite(null);
+      snackbar.success("Invito in coda. Azienda e licenza da abilitare.");
+      void load({ silent: true });
+    } catch (error) {
+      if (handlePlatformAuthError(error)) { setOwnerInvite(null); return; }
+      setInviteError((error as Error).message);
+    } finally {
+      operationLocks.current.delete(key);
+      setPendingOperations(old => ({ ...old, [key]: false }));
+    }
+  };
+
   const updateDemoLeadStatus = async (lead: PlatformDemoLead, status: PlatformDemoLead["status"]) => {
     const operationKey = `lead:${lead.id}`;
     if (operationLocks.current.has(operationKey)) return;
@@ -867,7 +897,7 @@ export const PlatformAdminPage = () => {
     try {
       try {
         const result = await platformAdminUseCases.updateDemoLead(lead.id, status);
-        setDemoLeads((old) => old.map((item) => (item.id === lead.id ? result.data : item)));
+        setDemoLeads((old) => old.map((item) => (item.id === lead.id ? { ...item, ...result.data } : item)));
         snackbar.success(`Lead ${lead.companyName} aggiornato`);
         void load({ silent: true });
       } catch (err) {
@@ -2172,6 +2202,15 @@ export const PlatformAdminPage = () => {
                             <option value="LOST">Perso</option>
                             <option value="SPAM">Spam</option>
                           </Select>
+                          {lead.ownerInvitationIssued ? (
+                            <p className="mt-2 text-xs text-muted-foreground">Invito creato</p>
+                          ) : lead.status === "QUALIFIED" && !lead.archivedAt ? (
+                            <Button type="button" className="mt-2" size="sm" variant="outline"
+                              disabled={!!pendingOperations[`lead:${lead.id}`]}
+                              onClick={() => { setInviteError(""); setOwnerInvite(lead); }}>
+                              Invita amministratore
+                            </Button>
+                          ) : null}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -2783,6 +2822,29 @@ export const PlatformAdminPage = () => {
             </>
           ) : null}
       </PlatformDialog> : null}
+
+      {ownerInvite ? (
+        <PlatformDialog label="Invita amministratore" onDismiss={() => {
+          if (!operationLocks.current.has(`lead:${ownerInvite.id}`)) setOwnerInvite(null);
+        }}>
+          <form onSubmit={inviteOwner} className="space-y-4">
+            <h3 className="text-lg font-semibold">Invita amministratore</h3>
+            <p className="break-words text-sm">Crei una nuova azienda per <strong>{ownerInvite.companyName}</strong> e
+              invii a <strong>{ownerInvite.email}</strong> il link personale per il primo amministratore.</p>
+            <p className="text-sm text-muted-foreground">Verifica prima che il destinatario sia autorizzato.
+              L’invito scade dopo 7 giorni. Prima di consentire l’accesso, abilita la licenza e poi riattiva l’azienda.
+              Nessuna prova o pagamento automatico.</p>
+            <label className="block text-sm" htmlFor="owner-email">Riscrivi l’email per confermare</label>
+            <Input id="owner-email" name="confirmEmail" required type="email" autoComplete="off" maxLength={320} />
+            {inviteError && <p role="alert" className="text-sm text-destructive">{inviteError}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="outline" disabled={!!pendingOperations[`lead:${ownerInvite.id}`]}
+                onClick={() => setOwnerInvite(null)}>Annulla</Button>
+              <Button type="submit" disabled={!!pendingOperations[`lead:${ownerInvite.id}`]}>Crea azienda e invia invito</Button>
+            </div>
+          </form>
+        </PlatformDialog>
+      ) : null}
 
       {planConfirmState ? (
         <PlatformDialog label="Conferma operazione" onDismiss={() => { setPlanConfirmState(null); setConfirmState(null); }}>

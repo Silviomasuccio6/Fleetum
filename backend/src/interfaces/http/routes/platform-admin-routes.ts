@@ -17,6 +17,7 @@ export const platformAdminRoutes = (controller: PlatformAdminController) => {
   router.get("/overview", requirePlatformAuth, asyncHandler(controller.overview));
   router.get("/analytics/website", requirePlatformAuth, asyncHandler(controller.websiteAnalytics));
   router.get("/demo-leads", requirePlatformAuth, asyncHandler(controller.demoLeads));
+  router.post("/demo-leads/:id/invite", requirePlatformAuth, asyncHandler(controller.inviteOwner));
   router.patch("/demo-leads/:id", requirePlatformAuth, asyncHandler(controller.updateDemoLead));
   router.get("/system-health", requirePlatformAuth, asyncHandler(controller.systemHealth));
   router.get("/security", requirePlatformAuth, asyncHandler(controller.securityOverview));

@@ -143,7 +143,7 @@ test("OAuth does not mutate session, analytics, license or profile before me res
   response.resolve(trustedUser);
   await flush();
   assert.equal(f.sessions[0].user, trustedUser);
-  assert.equal(f.events.length, 1);
+  assert.deepEqual(f.events, []);
 });
 
 test("OAuth rejects an unverified session even when its fragment looks legitimate", async () => {
@@ -214,7 +214,7 @@ test("OAuth effect restart accepts only the current lookup response", async () =
   await flush();
   assert.equal(f.sessions.length, 1);
   assert.equal(f.sessions[0].user, trustedUser);
-  assert.equal(f.events.length, 1);
+  assert.deepEqual(f.events, []);
   assert.equal(f.destinations.length, 1);
   if (typeof currentCleanup === "function") currentCleanup();
 });
@@ -284,13 +284,11 @@ for (const returnTo of ["//evil.example.test", "https://evil.example.test", "/\\
   });
 }
 
-test("OAuth preserves only the existing Google signup analytics event after authenticated identity", async () => {
+test("OAuth ignores stale signup hints even after authenticated login", async () => {
   const f = fixture({ fragment: "#socialSignup=1" });
   await flush();
-  assert.equal(f.events.length, 1);
-  assert.equal(f.events[0].type, "SIGNUP_COMPLETED");
-  assert.deepEqual(JSON.parse(JSON.stringify(f.events[0].metadata)), { source: "google", next: "company_onboarding" });
-  assert.ok(f.calls.indexOf("me") < f.calls.indexOf("analytics"));
+  assert.equal(f.sessions[0]?.user, trustedUser);
+  assert.deepEqual(f.events, []);
 });
 
 test("OAuth ordinary login emits no signup event", async () => {

@@ -495,9 +495,15 @@ export class PlatformConsoleService {
       orderBy: { createdAt: "desc" },
       take: 100
     });
+    const invitations = await prisma.auditLog.findMany({
+      where: { action: "PLATFORM_OWNER_INVITED", resource: "demoLead", resourceId: { in: leads.map(lead => lead.id) } },
+      select: { resourceId: true }
+    });
+    const issued = new Set(invitations.map(row => row.resourceId));
     return {
       data: leads.map((lead) => ({
         ...lead,
+        ownerInvitationIssued: issued.has(lead.id),
         createdAt: lead.createdAt.toISOString(),
         updatedAt: lead.updatedAt.toISOString(),
         contactedAt: lead.contactedAt?.toISOString() ?? null,
