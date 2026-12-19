@@ -81,6 +81,70 @@ describe("E02 personal calendars, bound feeds and synchronization",()=>{
   });
   it("keeps personal events while excluding unclassified operational copies",async()=>{const data=await json("rome",personalPath);assert.ok(JSON.stringify(data).includes(ids.personal));absent(data,"PRIVATE_LEGACY_milan","PRIVATE_UNKNOWN");});
   it("does not erase another site's generated tasks during deadline synchronization",async()=>{const r=await call("rome","/master-data/vehicle-deadlines/calendar-sync",{method:"POST",body:{includeSoon:false}});assert.equal(r.status,200,await r.text());assert.ok(await prisma.calendarEvent.findUnique({where:{id:ids.milanLegacyEvent}}));const data=await json("rome",personalPath);assert.ok(JSON.stringify(data).includes("SYN-rome"));absent(data,"SYN-milan","PRIVATE_UNKNOWN");});
+  it("keeps the task binding private across calendar reads, exports and a repeated sync", async () => {
+    const endpoint = "/master-data/vehicle-deadlines/calendar-sync";
+    const sync = () => json("milan", endpoint, { method: "POST", body: { vehicleIds: [ids.milanVehicle] } });
+    const where = { tenantId: ids.a, userId: ids.milanUser, type: "TASK" };
+    const before = Date.now();
+    assert.deepEqual(await sync(), { created: 1, updated: 0, removed: 0, synced: 1 });
+    const event = await prisma.calendarEvent.findFirstOrThrow({ where });
+    try {
+      assert.ok(event.description?.includes("[[AUTO_VEICOLO|REVISION|"));
+      const visible = await json("milan", personalPath);
+      assert.match(visible.data.find((item: any) => item.id === event.id).description, /Prenotare revisione/);
+      absent(visible, "[[AUTO_", ids.milanVehicle, "SYN-rome");
+      const feed = await call("milan", feedPath(await info("milan", undefined, "full")), { public: true });
+      assert.equal(feed.status, 200);
+      const text = await feed.text();
+      assert.match(text, /SYN-milan/);
+      absent(text, "AUTO_VEICOLO", ids.milanVehicle);
+      assert.ok(event.startAt.getTime() > before + 60 * 60000, "reminder must be in the future");
+      assert.deepEqual(await sync(), { created: 0, updated: 1, removed: 0, synced: 1 });
+      const saved = await prisma.calendarEvent.findMany({ where });
+      assert.equal(saved.length, 1);
+      assert.equal(saved[0].id, event.id);
+      assert.deepEqual(saved[0].startAt, event.startAt);
+      assert.equal(saved[0].description, event.description);
+
+      // A task created in the past by the old scheduler is repaired in place.
+      await prisma.calendarEvent.update({
+        where: { id: event.id },
+        data: { startAt: new Date(before - 90 * 60000), endAt: new Date(before - 45 * 60000) }
+      });
+      const resyncAt = Date.now();
+      assert.deepEqual(await sync(), { created: 0, updated: 1, removed: 0, synced: 1 });
+      const repaired = await prisma.calendarEvent.findMany({ where });
+      assert.equal(repaired.length, 1);
+      assert.equal(repaired[0].id, event.id);
+      assert.ok(repaired[0].startAt.getTime() > resyncAt + 60 * 60000);
+      assert.equal(repaired[0].endAt.getTime() - repaired[0].startAt.getTime(), 45 * 60000);
+      assert.equal(repaired[0].description, event.description);
+    } finally {
+      await prisma.calendarEvent.deleteMany({ where });
+    }
+  });
+
+  it("includes healthy vehicles only from the selected site without increasing the alert count", async () => {
+    const vehicle = await prisma.vehicle.create({ data: {
+      tenantId: ids.a, siteId: ids.milan, plate: "SYN-OK", brand: "QA", model: "QA",
+      currentKm: 10000, maintenanceIntervalKm: 20000
+    } });
+    try {
+      const endpoint = "/master-data/vehicle-deadlines?kmWarning=9999";
+      const alerts = await json("milan", endpoint);
+      const all = await json("milan", endpoint + "&includeAll=true");
+      assert.equal(alerts.data.length, 1);
+      assert.equal(all.data.length, 2);
+      assert.equal(all.data.find((row: any) => row.vehicleId === vehicle.id).status, "OK");
+      assert.deepEqual(all.kpis, alerts.kpis);
+      assert.equal((await json("milan", "/master-data/vehicle-deadlines?kmWarning=10000")).kpis.total, 2);
+      absent(all, "SYN-rome", "SYN-foreign");
+      absent(await json("rome", endpoint + "&includeAll=true"), "SYN-OK");
+    } finally {
+      await prisma.vehicle.delete({ where: { id: vehicle.id } });
+    }
+  });
+
   it("blocks direct editing/deletion of hidden generated events",async()=>{for(const method of["PATCH","DELETE"]){const r=await call("rome",`${personalPath}/${ids.milanLegacyEvent}`,{method,body:method==="PATCH"?{title:"Synthetic denied"}:undefined});assert.equal(r.status,404);}assert.ok(await prisma.calendarEvent.findUnique({where:{id:ids.milanLegacyEvent}}));});
   it("prevents forging or stripping reserved provenance markers",async()=>{assert.equal((await call("rome",personalPath,{method:"POST",body:{...eventInput,description:`[[AUTO_VEICOLO|REVISION|${ids.milanVehicle}]]`}})).status,400);assert.equal((await call("rome",`${personalPath}/${ids.romeLegacyEvent}`,{method:"PATCH",body:{description:"Turn into personal"}})).status,409);});
   it("does not expose or mutate another user's agenda",async()=>{const other=await json("milan",personalPath);absent(other,ids.personal);assert.equal((await call("milan",`${personalPath}/${ids.personal}`,{method:"DELETE"})).status,404);});

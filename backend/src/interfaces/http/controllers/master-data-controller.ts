@@ -1,3 +1,4 @@
+import { createDeadlineScheduler, deadlineDay, deadlineReminderMinutes } from "../../../application/services/vehicle-deadline-slots.js";
 import { requestCalendarAuthority, refreshCalendarAuthority, inCalendarScope, type CalendarAuthority } from "../../../application/services/calendar-authority-service.js";
 import { bindCalendarSource } from "../../../infrastructure/repositories/calendar-event-scope.js";
 import { Request, Response } from "express";
@@ -193,17 +194,6 @@ export class MasterDataController {
     };
   }
 
-  private buildDeadlineEventRange(anchorDate: Date, slotIndex = 0) {
-    const slotsPerDay = 10;
-    const dayShift = Math.floor(slotIndex / slotsPerDay);
-    const slotInDay = slotIndex % slotsPerDay;
-    const startAt = new Date(anchorDate);
-    startAt.setDate(startAt.getDate() + dayShift);
-    startAt.setHours(8 + slotInDay, 30, 0, 0);
-    const endAt = new Date(startAt.getTime() + 45 * 60000);
-    return { startAt, endAt };
-  }
-
   private async buildVehicleDeadlines(
     tenantId: string,
     input: { kmWarning: number; revisionWarningDays: number; includeAll: boolean; limit: number }
@@ -320,7 +310,7 @@ export class MasterDataController {
 
     return {
       kpis: {
-        total: rows.length,
+        total: rows.filter(row => row.status !== "OK").length,
         dueNowKm: rows.filter((row) => row.dueByKm).length,
         dueSoonKm: rows.filter((row) => !row.dueByKm && row.dueSoonByKm).length,
         dueNowRevision: rows.filter((row) => row.dueByRevision).length,
@@ -891,32 +881,7 @@ export class MasterDataController {
       return a.title.localeCompare(b.title, "it");
     });
 
-    const daySlots = new Map<string, number>();
-    const needed = new Map<
-      string,
-      {
-        marker: string;
-        title: string;
-        description: string;
-        location: string;
-        startAt: Date;
-        endAt: Date;
-      }
-    >();
-    for (const event of pendingEvents) {
-      const dayKey = `${event.anchorDate.getFullYear()}-${event.anchorDate.getMonth() + 1}-${event.anchorDate.getDate()}`;
-      const slotIndex = daySlots.get(dayKey) ?? 0;
-      daySlots.set(dayKey, slotIndex + 1);
-      const { startAt, endAt } = this.buildDeadlineEventRange(event.anchorDate, slotIndex);
-      needed.set(event.marker, {
-        marker: event.marker,
-        title: event.title,
-        description: event.description,
-        location: event.location,
-        startAt,
-        endAt
-      });
-    }
+    const neededMarkers = new Set(pendingEvents.map(event => event.marker));
 
     await refreshCalendarAuthority(authority,["vehicles:write"]);
     const { created, updated, removed } = await prisma.$transaction(async (tx) => {
@@ -930,10 +895,10 @@ export class MasterDataController {
           type: "TASK",
           OR: [{ description: { contains: "[[AUTO_SCADENZA|" } }, { description: { contains: "[[AUTO_VEICOLO|" } }]
         },
-        select: { id: true, description: true }
+        select: { id: true, description: true, startAt: true, endAt: true }
       });
 
-      const existingByMarker = new Map<string, { id: string; marker: string; vehicleId: string }>();
+      const existingByMarker = new Map<string, typeof existing[number]>();
       // A branch change must not erase another branch's generated tasks.
       const scope = siteAccessForTenant(tenantId);
       const permittedVehicleIds = scope && !scope.allSites
@@ -942,13 +907,31 @@ export class MasterDataController {
       existing.forEach((event) => {
         const parsed = this.extractAutoDeadlineMarker(event.description);
         if (!parsed || (permittedVehicleIds && !permittedVehicleIds.has(parsed.vehicleId))) return;
-        existingByMarker.set(parsed.marker, { id: event.id, marker: parsed.marker, vehicleId: parsed.vehicleId });
+        existingByMarker.set(parsed.marker, event);
       });
 
       let created = 0;
       let updated = 0;
 
-      for (const item of needed.values()) {
+      // Repeating a sync must not keep pushing a scheduled reminder forward.
+      // Keep other vehicles' slots occupied during a single-vehicle sync.
+      const planningTime = new Date();
+      const retained = new Map<string, { startAt: Date; endAt: Date }>();
+      const reserved: Date[] = [];
+      for (const [marker, event] of existingByMarker) {
+        if (!neededMarkers.has(marker) && event.startAt > planningTime) reserved.push(event.startAt);
+      }
+      for (const event of pendingEvents) {
+        const previous = existingByMarker.get(event.marker);
+        if (!previous || previous.startAt <= planningTime) continue;
+        if (event.anchorDate > now && deadlineDay(previous.startAt) !== deadlineDay(event.anchorDate)) continue;
+        retained.set(event.marker, previous);
+        reserved.push(previous.startAt);
+      }
+      const nextSlot = createDeadlineScheduler(planningTime, reserved);
+      for (const event of pendingEvents) {
+        const { startAt, endAt } = retained.get(event.marker) ?? nextSlot(event.anchorDate);
+        const item = { ...event, startAt, endAt };
         const existingItem = existingByMarker.get(item.marker);
         if (existingItem) {
           const saved=await tx.calendarEvent.update({
@@ -960,7 +943,7 @@ export class MasterDataController {
               startAt: item.startAt,
               endAt: item.endAt,
               allDay: false,
-              reminder: 60,
+              reminder: deadlineReminderMinutes,
               color: "#f59e0b",
               calendarId: "work"
             }
@@ -980,7 +963,7 @@ export class MasterDataController {
               allDay: false,
               location: item.location,
               attendees: [] as any,
-              reminder: 60,
+              reminder: deadlineReminderMinutes,
               visibility: "default",
               availability: "BUSY",
               type: "TASK",
@@ -994,7 +977,6 @@ export class MasterDataController {
         }
       }
 
-      const neededMarkers = new Set(Array.from(needed.keys()));
       const staleEventIds = existing
         .map((event) => {
           const parsed = this.extractAutoDeadlineMarker(event.description);
@@ -1016,7 +998,7 @@ export class MasterDataController {
     }, { timeout: 30_000 });
 
     res.json({
-      synced: needed.size,
+      synced: neededMarkers.size,
       created,
       updated,
       removed
