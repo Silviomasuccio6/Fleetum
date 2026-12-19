@@ -355,6 +355,30 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
     assert.equal((await browser.request("/auth/profile", "PATCH", { firstName: "Changed", lastName: "Fixture" })).status, 200);
   });
 
+  it("accepts existing tenant sessions and rotates them into protected cookies on refresh", async () => {
+    const { getCookieValue } = await import("../../src/interfaces/http/utils/auth-cookies.js");
+    const current = (await login(target)).browser;
+    const legacy = current.clone();
+    for (const name of ["fermi_access", "fermi_refresh"]) {
+      const value = current.cookies.get(name)!;
+      assert.ok(value.startsWith("fc1.") && value.length < 4000);
+      const old = getCookieValue({ headers: { cookie: name + "=" + value } } as any, name);
+      assert.ok(old && old !== value);
+      legacy.cookies.set(name, old);
+      const broken = current.clone();
+      broken.cookies.set(name, value.slice(0, -5));
+      const result = name === "fermi_access" ? await broken.request("/auth/me")
+        : await broken.request("/auth/refresh", "POST", {});
+      assert.equal(result.status, 401);
+    }
+    assert.equal((await legacy.request("/auth/me")).status, 200);
+    assert.equal((await legacy.request("/auth/refresh", "POST", {})).status, 200);
+    for (const name of ["fermi_access", "fermi_refresh"]) {
+      assert.ok(legacy.cookies.get(name)?.startsWith("fc1."));
+    }
+    assert.equal((await legacy.request("/auth/me")).status, 200);
+  });
+
   it("a reset issued before suspension cannot change credentials, consume the token or reactivate the user", async () => {
     const reset = await seedReset(target);
     const before = await prisma.user.findUniqueOrThrow({ where: { id: target.id }, select: { passwordHash: true } });

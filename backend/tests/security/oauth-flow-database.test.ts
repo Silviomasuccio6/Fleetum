@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
-import { createHash } from "node:crypto";
+import { createHash, createHmac, hkdfSync } from "node:crypto";
 import { SocialOAuthService } from "../../src/application/services/social-oauth-service.js";
 import { prisma } from "../../src/infrastructure/database/prisma/client.js";
 import { env } from "../../src/shared/config/env.js";
@@ -31,7 +31,7 @@ describe("OAuth flow persistence", () => {
     await prisma.$disconnect();
   });
 
-  it("stores only hashes for state/browser binding and atomically permits one callback", async () => {
+  it("stores a state digest and keyed browser proof and atomically permits one callback", async () => {
     const service = new SocialOAuthService();
     const flow = await service.createState("google", "login", `/${runId}/return`);
     const stored = await prisma.oauthFlow.findUniqueOrThrow({ where: { stateHash: stateHash(flow.state) } });
@@ -39,7 +39,11 @@ describe("OAuth flow persistence", () => {
     assert.notEqual(stored.stateHash, flow.state);
     assert.notEqual(stored.browserBindingHash, flow.browserBinding);
     assert.equal(stored.stateHash, stateHash(flow.state));
-    assert.equal(stored.browserBindingHash, stateHash(flow.browserBinding));
+    const key = Buffer.from(hkdfSync("sha256", env.JWT_SECRET, "fleetum:auth:v1", "oauth-binding", 32));
+    const expectedProof = createHmac("sha256", key)
+      .update(JSON.stringify(["google", flow.state, flow.browserBinding])).digest("hex");
+    assert.ok(stored.browserBindingHash === expectedProof);
+    assert.notEqual(stored.browserBindingHash, stateHash(flow.browserBinding));
     assert.equal(stored.consumedAt, null);
     assert.ok(stored.codeVerifier);
     assert.ok(stored.oidcNonce);

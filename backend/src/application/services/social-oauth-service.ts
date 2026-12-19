@@ -1,7 +1,8 @@
-import { createHash, createPublicKey, randomBytes } from "node:crypto";
+import { createHash, createHmac, createPublicKey, randomBytes } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { prisma } from "../../infrastructure/database/prisma/client.js";
 import { env } from "../../shared/config/env.js";
+import { deriveAuthKey } from "../../shared/security/auth-protection.js";
 import { AppError } from "../../shared/errors/app-error.js";
 
 export type SocialProvider = "google" | "apple";
@@ -140,6 +141,10 @@ const OAUTH_FLOW_TTL_MS = 10 * 60 * 1000;
 
 const randomToken = () => randomBytes(32).toString("base64url");
 const sha256Hex = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
+const browserProof = (provider: SocialProvider, state: string, browserBinding: string) =>
+  createHmac("sha256", deriveAuthKey("oauth-binding"))
+    .update(JSON.stringify([provider, state, browserBinding]))
+    .digest("hex");
 const sha256Base64Url = (value: string) => createHash("sha256").update(value, "utf8").digest("base64url");
 
 export class SocialOAuthService {
@@ -159,7 +164,7 @@ export class SocialOAuthService {
     await this.oauthFlowStore.purgeExpired(now);
     await this.oauthFlowStore.create({
       stateHash: sha256Hex(state),
-      browserBindingHash: sha256Hex(browserBinding),
+      browserBindingHash: browserProof(provider, state, browserBinding),
       provider,
       intent,
       returnTo,
@@ -186,7 +191,7 @@ export class SocialOAuthService {
 
     const result = await this.oauthFlowStore.consume({
       stateHash: sha256Hex(state),
-      browserBindingHash: sha256Hex(browserBinding),
+      browserBindingHash: browserProof(provider, state, browserBinding),
       provider,
       now: new Date()
     });

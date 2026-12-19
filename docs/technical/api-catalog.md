@@ -32,6 +32,10 @@ Per il sito pubblico usare solo `analytics/event` e `demo-request`. Mai chiamare
 
 ## 2. Autenticazione tenant: `/api/auth`
 
+Il browser tratta `fermi_access` e `fermi_refresh` come cookie opachi HttpOnly. I nuovi valori usano AES-256-GCM con chiavi distinte derivate da `JWT_SECRET` tramite HKDF. Solo la scadenza del token di accesso resta leggibile come indicazione per il rinnovo del client QA. Il backend verifica sempre il token e la sessione. Restano invariati Bearer, protezione CSRF e accesso Platform.
+
+La versione aggiornata accetta i cookie precedenti ancora validi e li sostituisce al rinnovo. Distribuire insieme le istanze che emettono e leggono i nuovi cookie. Un ritorno al backend precedente richiede un nuovo login per chi ha ricevuto il formato aggiornato. Un accesso Google o Apple avviato prima del cambio può dover ripartire durante i dieci minuti di validità dello stato, perché la prova del browser ora è legata a provider e stato tramite HMAC. Nessuna nuova variabile o migrazione.
+
 | Metodo | Path | Scopo |
 |---|---|---|
 | POST | `/signup` | registrazione chiusa. Il vecchio modulo JSON riceve 403 `INVITATION_REQUIRED`, senza nuova sessione |

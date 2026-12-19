@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { Request, Response } from "express";
+import { protectSessionCookie, readSessionCookie } from "../../../shared/security/auth-protection.js";
 import { env } from "../../../shared/config/env.js";
 
 export const ACCESS_COOKIE_NAME = "fermi_access";
@@ -25,11 +26,15 @@ const toCookieOptions = (overrides?: {
 });
 
 export const setAccessCookie = (res: Response, token: string) => {
-  res.cookie(ACCESS_COOKIE_NAME, token, toCookieOptions());
+  res.cookie(ACCESS_COOKIE_NAME, protectSessionCookie("access-cookie", token), toCookieOptions());
 };
 
 export const setRefreshCookie = (res: Response, refreshToken: string, refreshExpiresAt: string) => {
-  res.cookie(REFRESH_COOKIE_NAME, refreshToken, toCookieOptions({ expiresAt: refreshExpiresAt }));
+  res.cookie(
+    REFRESH_COOKIE_NAME,
+    protectSessionCookie("refresh-cookie", refreshToken),
+    toCookieOptions({ expiresAt: refreshExpiresAt })
+  );
 };
 
 export const setCsrfCookie = (res: Response, csrfToken: string) => {
@@ -98,7 +103,15 @@ export const getCookieValue = (req: Request, name: string) => {
     if (separator <= 0) continue;
     const key = entry.slice(0, separator);
     if (key !== name) continue;
-    return decodeURIComponent(entry.slice(separator + 1));
+    let value: string;
+    try {
+      value = decodeURIComponent(entry.slice(separator + 1));
+    } catch {
+      return undefined;
+    }
+    if (name === ACCESS_COOKIE_NAME) return readSessionCookie("access-cookie", value);
+    if (name === REFRESH_COOKIE_NAME) return readSessionCookie("refresh-cookie", value);
+    return value;
   }
   return undefined;
 };

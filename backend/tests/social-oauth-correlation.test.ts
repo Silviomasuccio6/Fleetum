@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHmac, hkdfSync } from "node:crypto";
 import express, { Express } from "express";
 import test, { after } from "node:test";
 import { createApp, createPlatformApp } from "../src/app.js";
@@ -172,6 +173,9 @@ test("OAuth callback is bound to the browser that initiated it and state is sing
   );
   assert.equal(loginCount, 1);
   assert.equal(rightBrowserResponse.cookies.length, 3);
+  for (const name of ["fermi_access", "fermi_refresh"]) {
+    assert.ok(rightBrowserResponse.cookies.find(cookie => cookie.name === name)?.value.startsWith("fc1."));
+  }
   assert.equal(rightBrowserResponse.redirects.length, 1);
 
   const replayResponse = responseRecorder();
@@ -183,6 +187,27 @@ test("OAuth callback is bound to the browser that initiated it and state is sing
   assert.equal(replayResponse.cookies.length, 0);
   const replayError = new URLSearchParams(new URL(replayResponse.redirects[0]).hash.slice(1)).get("error");
   assert.match(replayError ?? "", /già utilizzato|replay/i);
+});
+
+test("OAuth browser proofs are keyed and scoped to the provider and login state", async () => {
+  const store = new MemoryOAuthFlowStore();
+  const service = new SocialOAuthService(store);
+  const records: OAuthFlowCreateInput[] = [];
+  const create = store.create.bind(store);
+  store.create = async input => {
+    records.push(input);
+    await create(input);
+  };
+  const secret = env.JWT_SECRET;
+  for (const provider of ["google", "apple"] as const) {
+    const flow = await service.createState(provider);
+    const saved = records.at(-1)!;
+    const key = Buffer.from(hkdfSync("sha256", secret, "fleetum:auth:v1", "oauth-binding", 32));
+    const expected = createHmac("sha256", key)
+      .update(JSON.stringify([provider, flow.state, flow.browserBinding])).digest("hex");
+    assert.ok(saved.browserBindingHash === expected);
+    assert.equal((await service.consumeState(provider, flow.state, flow.browserBinding)).provider, provider);
+  }
 });
 
 test("parallel OAuth starts for one provider keep independent browser cookies", async () => {
