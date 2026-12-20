@@ -3,6 +3,8 @@ import rateLimit from "express-rate-limit";
 import {z} from "zod";
 import crypto from "node:crypto";
 import {contractSigningService,type ContractSigningService} from "../../../application/services/contract-signing-service.js";
+import {EmailQueueService} from "../../../infrastructure/email/email-queue-service.js";
+import {logger} from "../../../infrastructure/logging/logger.js";
 import {env} from "../../../shared/config/env.js";
 import {AppError} from "../../../shared/errors/app-error.js";
 import {requirePermissions} from "../middlewares/permissions.js";
@@ -53,7 +55,17 @@ export const contractSigningPublicRoutes=(service:ContractSigningService=contrac
  const proof=async(req:Request,raw:string)=>{const view=await service.resolve(raw);return getCookieValue(req,signingCookieName(view.id))??"";};
  router.post("/resolve",reading,asyncHandler(async(req,res)=>{const input=z.object({token}).strict().parse(req.body);res.json(await service.resolve(input.token));}));
  router.post("/document",reading,asyncHandler(async(req,res)=>{const input=z.object({token}).strict().parse(req.body);const value=await service.document(input.token,await proof(req,input.token));res.cookie(signingCookieName(value.requestId),value.proof,cookieOptions());pdf(res,value.bytes,value.filename);}));
- router.post("/otp",codes,asyncHandler(async(req,res)=>{const input=z.object({token,documentHash}).strict().parse(req.body);res.status(202).json(await service.requestOtp(input.token,input.documentHash,await proof(req,input.token)));}));
+ const queue=new EmailQueueService();
+ router.post("/otp",codes,asyncHandler(async(req,res)=>{
+  const input=z.object({token,documentHash}).strict().parse(req.body);
+  const {otpQueueId,view}=await service.requestOtp(input.token,input.documentHash,await proof(req,input.token));
+  // The transaction has committed. Use the same lease and delivery checks as the
+  // scheduled worker, which can still pick up this item if the wake-up fails.
+  void queue.processPending(new Date(),{ids:[otpQueueId],take:1}).catch(()=>{
+   logger.warn("Immediate contract OTP dispatch unavailable; scheduled worker will retry");
+  });
+  res.status(202).json(view);
+ }));
  router.post("/confirm",codes,asyncHandler(async(req,res)=>{
   const input=z.object({token,documentHash,code:z.string().regex(/^\d{6}$/),confirmationId:z.string().uuid(),consent:z.literal(true),consentVersion:z.literal("email-otp-v1")}).strict().parse(req.body);
   res.json(await service.confirm(input.token,input,await proof(req,input.token),{ip:req.ip??"",userAgent:String(req.headers["user-agent"]??"").slice(0,1000)}));

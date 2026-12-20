@@ -4,7 +4,7 @@ import {assertSyntheticDatabase} from "../helpers/synthetic-database.js";
 import {writeFile} from "node:fs/promises";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import {before,after,test,describe} from "node:test";
+import {before,after,test,describe,mock} from "node:test";
 import type http from "node:http";
 import {createApp} from "../../src/app.js";
 import {prisma} from "../../src/infrastructure/database/prisma/client.js";
@@ -35,9 +35,34 @@ const issue=async()=>{
  return{...practice,key,row,token,cookie,bytes};
 };
 const challenge=async(practice:Awaited<ReturnType<typeof issue>>)=>{
+ const previous=mail.length;
  const response=await pub("otp",{token:practice.token,documentHash:practice.row.documentSha256},practice.cookie);assert.equal(response.status,202,await response.clone().text());
- const latest=await prisma.contractSigningRequest.findUniqueOrThrow({where:{id:practice.row.id}});await processIds([latest.otpQueueId!]);
+ const accepted=await response.json() as Record<string,unknown>;
+ assert.equal("otpQueueId" in accepted,false);
+ assert.equal(accepted.otpDelivery,"PENDING");
+ const latest=await prisma.contractSigningRequest.findUniqueOrThrow({where:{id:practice.row.id}});
+ const where={id:latest.otpQueueId!};
+ // No scheduler is running. The POST alone must wake the worker after commit.
+ const deadline=Date.now()+3000;
+ while((await prisma.emailQueue.findUniqueOrThrow({where})).status!=="SENT"){
+  assert.ok(Date.now()<deadline,"OTP must reach the synthetic mailbox without a cron tick");
+  await new Promise(resolve=>setTimeout(resolve,25));
+ }
+ assert.equal(mail.length,previous+1);
+ await processIds([where.id]);
+ assert.equal(mail.length,previous+1,"a later scheduler tick must not re-send the OTP");
  const code=String(mail.at(-1)!.text).match(/\n(\d{6})\n/);assert.ok(code,"Synthetic mailbox contains a six-digit code");return code[1];
+};
+const deferredOtp=async(p:Awaited<ReturnType<typeof issue>>)=>{
+ const wakeup=mock.method(EmailQueueService.prototype,"processPending",async()=>{throw new Error("synthetic dispatcher offline");});
+ try{
+  const response=await pub("otp",{token:p.token,documentHash:p.row.documentSha256},p.cookie);
+  assert.equal(response.status,202);
+  const current=await prisma.contractSigningRequest.findUniqueOrThrow({where:{id:p.row.id}});
+  assert.equal(wakeup.mock.callCount(),1);
+  assert.deepEqual(wakeup.mock.calls[0].arguments[1],{ids:[current.otpQueueId],take:1});
+  assert.equal((await prisma.emailQueue.findUniqueOrThrow({where:{id:current.otpQueueId!}})).status,"PENDING");
+ }finally{wakeup.mock.restore();}
 };
 const confirmation=(p:Awaited<ReturnType<typeof issue>>,code:string,confirmationId=crypto.randomUUID())=>({token:p.token,documentHash:p.row.documentSha256,code,confirmationId,consent:true,consentVersion:"email-otp-v1"});
 
@@ -206,7 +231,7 @@ describe(legacyOnly?"pre-upgrade contract invitations on synthetic PostgreSQL":"
   try{assert.equal((await pub("resolve",{token:p.token})).status,410);}finally{await prisma.user.update({where:{id:ids.admin},data:{status:"ACTIVE"}});}
  });
  test("a modified queued capability never reaches the email provider",async()=>{
-  const p=await issue();await pub("otp",{token:p.token,documentHash:p.row.documentSha256},p.cookie);
+  const p=await issue();await deferredOtp(p);
   const row=await prisma.contractSigningRequest.findUniqueOrThrow({where:{id:p.row.id}}),item=await prisma.emailQueue.findUniqueOrThrow({where:{id:row.otpQueueId!}});
   await prisma.emailQueue.update({where:{id:item.id},data:{meta:{...(item.meta as any),payloadEncrypted:"tampered"}}});const before=mail.length;await processIds([item.id]);assert.equal(mail.length,before);
   const failed=await prisma.emailQueue.findUniqueOrThrow({where:{id:item.id}});assert.equal(failed.status,"FAILED");assert.equal((failed.meta as any).payloadEncrypted,undefined);
@@ -214,10 +239,13 @@ describe(legacyOnly?"pre-upgrade contract invitations on synthetic PostgreSQL":"
 
  test("expired invitation is unusable and knowing an undelivered code cannot sign",async()=>{
   const p=await issue();const crypt=createSigningCrypto(process.env.CONTRACT_SIGNING_KEY!);
-  assert.equal((await pub("otp",{token:p.token,documentHash:p.row.documentSha256},p.cookie)).status,202);
+  await deferredOtp(p);
   const current=await prisma.contractSigningRequest.findUniqueOrThrow({where:{id:p.row.id}}),queued=await prisma.emailQueue.findUniqueOrThrow({where:{id:current.otpQueueId!}});
   const code=crypt.open((queued.meta as any).payloadEncrypted,`${ids.a}/${p.row.id}/${queued.id}/OTP/${current.otpGeneration}`).code as string;
   assert.equal((await pub("confirm",confirmation(p,code),p.cookie)).status,409);
+  const count=mail.length;
+  await processIds([queued.id]);
+  assert.equal(mail.length,count+1,"the scheduled worker recovers after a failed wakeup");
   await api(p.path+"/contract/signing/revoke","POST",{});const token=crypt.token();
   await prisma.contractSigningRequest.create({data:{...p.row,id:crypto.randomUUID(),version:2,idempotencyKey:crypto.randomUUID(),tokenHash:crypt.hash(token),expiresAt:new Date(Date.now()-1000),inviteQueueId:null,siteAuthorization:p.row.siteAuthorization as any,evidence:undefined}});
   assert.equal((await pub("resolve",{token})).status,410);

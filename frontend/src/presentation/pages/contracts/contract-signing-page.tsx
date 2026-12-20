@@ -2,6 +2,7 @@ import {captureOperationContext,publishOperationFeedback} from "../../../applica
 import {SigningPdfReader} from "../../components/contracts/signing-pdf-reader";
 import {useEffect,useRef,useState} from "react";
 import {publicSigningRequest,type SigningView} from "../../../application/usecases/contract-signing-usecases";
+import {normalizeSigningCode,pendingOtpUntil,signingBlocker} from "./signing-otp";
 import "./contract-signing-page.css";
 const date=(value:string)=>new Date(value).toLocaleString("it-IT");
 const download=(url:string,name:string)=>{const link=document.createElement("a");link.href=url;link.download=name;link.click();};
@@ -10,7 +11,22 @@ export function ContractSigningPage(){
  const token=useRef(new URLSearchParams(window.location.hash.slice(1)).get("token")??"");
  const[view,setView]=useState<SigningView|null>(null),[documentUrl,setDocumentUrl]=useState(""),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[code,setCode]=useState(""),[consent,setConsent]=useState(false),[notice,setNotice]=useState("");
  const[now,setNow]=useState(Date.now());
- useEffect(()=>{if(!view?.resendAfter)return;const timer=window.setInterval(()=>setNow(Date.now()),1000);return()=>window.clearInterval(timer);},[view?.resendAfter]);
+ const refreshDelivery=useRef<(() => void) | null>(null);
+ const blocker=signingBlocker(view,ready,code,consent,now);
+ const otpUntil=pendingOtpUntil(view);
+ useEffect(()=>{
+  if(view?.status!=="PENDING")return;
+  const tick=()=>setNow(Date.now());
+  tick();
+  const timer=window.setInterval(tick,1000);
+  window.addEventListener("pageshow",tick);
+  document.addEventListener("visibilitychange",tick);
+  return()=>{
+   window.clearInterval(timer);
+   window.removeEventListener("pageshow",tick);
+   document.removeEventListener("visibilitychange",tick);
+  };
+ },[view?.status]);
  const confirmation=useRef(crypto.randomUUID()),mounted=useRef(false),pending=useRef(false),documentRef=useRef(""),epoch=useRef(0);
  useEffect(()=>{mounted.current=true;const generation=++epoch.current,controller=new AbortController();const meta=document.createElement("meta");meta.name="referrer";meta.content="no-referrer";document.head.append(meta);const robots=document.createElement("meta");robots.name="robots";robots.content="noindex, nofollow";document.head.append(robots);document.title="Firma contratto · Fleetum";
   // Keep the capability out of subsequent navigation and browser history entries.
@@ -26,22 +42,118 @@ export function ContractSigningPage(){
   }catch(e){if(!controller.signal.aborted&&generation===epoch.current)setError((e as Error).message);}})();
   return()=>{mounted.current=false;controller.abort();meta.remove();robots.remove();if(documentRef.current){URL.revokeObjectURL(documentRef.current);documentRef.current="";}};
  },[]);
- useEffect(()=>{if(!view||!((view.status==="PENDING"&&view.otpDelivery==="PENDING")||(view.status==="SIGNED"&&view.copyDelivery==="PENDING")))return;let disposed=false;const started=Date.now();let running=false;const timer=window.setInterval(()=>{if(running||pending.current||Date.now()-started>120000)return;running=true;const version=epoch.current;void publicSigningRequest("resolve",token.current).then(r=>r.json()).then(next=>{if(!disposed&&version===epoch.current)setView(next);}).catch(()=>{}).finally(()=>{running=false;});},5000);return()=>{disposed=true;window.clearInterval(timer);};},[view?.id,view?.status,view?.otpDelivery,view?.copyDelivery]);
+ // The mail worker may finish while the signer is in their email app. Follow the
+ // actual validity window and recheck when they return, without requesting a new OTP.
+ useEffect(()=>{
+  const copyPending=view?.status==="SIGNED"&&view.copyDelivery==="PENDING";
+  if(busy||(!otpUntil&&!copyPending))return;
+  const until=otpUntil||Date.now()+10*60000;
+  let disposed=false,controller:AbortController|null=null,timer:number|undefined;
+  const schedule=(delay:number)=>{
+   window.clearTimeout(timer);
+   if(!disposed&&Date.now()<until)timer=window.setTimeout(refresh,delay);
+  };
+  async function refresh(){
+   if(disposed||controller||pending.current||Date.now()>=until)return;
+   if(document.hidden){schedule(5000);return;}
+   const version=epoch.current;
+   controller=new AbortController();
+   const timeout=window.setTimeout(()=>controller?.abort(),10000);
+   try{
+    const response=await publicSigningRequest("resolve",token.current,{},controller.signal);
+    const next=await response.json() as SigningView;
+    if(disposed||version!==epoch.current)return;
+    if(otpUntil&&next.otpExpiresAt!==view?.otpExpiresAt)setCode("");
+    setView(next);
+    setNow(Date.now());
+   }catch{
+    // A transient connection failure must never be treated as proof of delivery.
+   }finally{
+    window.clearTimeout(timeout);
+    controller=null;
+    schedule(5000);
+   }
+  }
+  refreshDelivery.current=refresh;
+  schedule(otpUntil?800:5000);
+  document.addEventListener("visibilitychange",refresh);
+  window.addEventListener("pageshow",refresh);
+  window.addEventListener("focus",refresh);
+  return()=>{
+   disposed=true;
+   controller?.abort();
+   window.clearTimeout(timer);
+   refreshDelivery.current=null;
+   document.removeEventListener("visibilitychange",refresh);
+   window.removeEventListener("pageshow",refresh);
+   window.removeEventListener("focus",refresh);
+  };
+ },[view?.id,view?.status,view?.otpExpiresAt,view?.copyDelivery,otpUntil,busy]);
+ const complete=code.length===6;
+ useEffect(()=>{if(complete&&otpUntil)refreshDelivery.current?.();},[complete,otpUntil]);
  const run=async(action:"otp"|"confirm"|"evidence")=>{
-    const notificationScope=captureOperationContext();if(!view||pending.current)return;pending.current=true;epoch.current++;setBusy(true);setError("");try{
+    const notificationScope=captureOperationContext();if(!view||pending.current)return;
+  if(action==="confirm"&&signingBlocker(view,ready,code,consent,Date.now()))return;
+  pending.current=true;epoch.current++;setBusy(true);setError("");try{
   const response=await publicSigningRequest(action,token.current,action==="otp"?{documentHash:view.documentSha256}:action==="confirm"?{documentHash:view.documentSha256,code,confirmationId:confirmation.current,consent,consentVersion:view.consentVersion}:{});
   if(!mounted.current)return;
-  if(action==="evidence"){const url=URL.createObjectURL(await response.blob());download(url,"Registrazione_firma_email.pdf");window.setTimeout(()=>URL.revokeObjectURL(url),60000);}else{const next=await response.json() as SigningView;setView(next);publishOperationFeedback(setNotice, action==="otp"?"Codice richiesto. Attendi la conferma di invio.":"Firma registrata. Puoi scaricare i tuoi documenti.", notificationScope, "info");if(action==="otp"){setCode("");confirmation.current=crypto.randomUUID();}}
- }catch(e){if(mounted.current)setError((e as Error).message);}finally{pending.current=false;if(mounted.current)setBusy(false);}};
+  if(action==="evidence"){const url=URL.createObjectURL(await response.blob());download(url,"Registrazione_firma_email.pdf");window.setTimeout(()=>URL.revokeObjectURL(url),60000);}else{
+   const next=await response.json() as SigningView;
+   setNow(Date.now());
+   setView(next);
+   if(action==="otp"){
+    setCode("");
+    confirmation.current=crypto.randomUUID();
+   }else{
+    setCode("");
+    publishOperationFeedback(setNotice,"Firma registrata. Puoi scaricare i tuoi documenti.",notificationScope,"info");
+   }
+  }
+ }catch(e){
+  if(!mounted.current)return;
+  setError((e as Error).message);
+  if(action==="confirm"){
+   // Reconcile consumed attempts (or a successful signature with a lost response).
+   try{
+    const next=await (await publicSigningRequest("resolve",token.current,{},AbortSignal.timeout(10000))).json() as SigningView;
+    if(mounted.current){
+     setView(next);
+     if(next.status==="SIGNED"){setCode("");setError("");}
+     if(next.otpExpiresAt!==view.otpExpiresAt)setCode("");
+    }
+   }catch{/* Preserve the original error and the confirmation ID for an explicit retry. */}
+  }
+ }finally{pending.current=false;if(mounted.current)setBusy(false);}};
  return <main className="contract-signing" translate="no" lang="it"><header className="signing-header"><span className="signing-wordmark">Fleetum<span> / Contratti</span></span><span>Documento riservato</span></header>
   <div className="signing-intro"><p className="signing-eyebrow">{view?.issuerName??"Il tuo contratto di noleggio"}</p><h1>{view?.status==="SIGNED"?"Firma completata":"Leggi. Verifica. Firma."}</h1><p>{view?`${view.bookingCode} · ${view.signerName}`:"Il documento e la conferma della firma, in un unico spazio."}</p></div>
-  {error?<div className="signing-alert" role="alert">{error}</div>:null}
+  {error&&!view?<div className="signing-alert" role="alert">{error}</div>:null}
   <div className="signing-grid"><section className="signing-document" aria-label="Documento da sottoscrivere"><div className="signing-document-head"><div><h2>{view?.documentTitle??"Contratto"}</h2>{view?<p>Versione {view.version} · PDF conservato</p>:null}</div>{documentUrl?<button type="button" onClick={()=>download(documentUrl,`Contratto_${view?.bookingCode}.pdf`)}>Scarica PDF</button>:null}</div>
    {documentUrl?<>{documentBytes?<SigningPdfReader bytes={documentBytes} onReady={()=>setReady(true)}/>:null}<a href={documentUrl} target="_blank" rel="noreferrer">Apri il PDF in una nuova scheda</a></>:<div className="signing-placeholder" role="status">{error?"Documento non disponibile":"Verifica e caricamento del documento…"}</div>}
   </section><aside className="signing-card" aria-busy={busy}><p className="signing-step">{view?.status==="SIGNED"?"Completato":"La tua conferma"}</p><h2>{view?.status==="SIGNED"?"Contratto sottoscritto":"Firma tramite email"}</h2>
-   {view?.status==="SIGNED"?<><p>La firma è stata registrata il {date(view.signedAt!)}.</p><p>{view.copyDelivery==="SENT"?"La copia è stata accettata dal servizio email.":view.copyDelivery==="FAILED"?"Invio della copia non riuscito. Puoi scaricarla qui e contattare il noleggiatore.":"La copia del documento e la registrazione della firma sono in coda per la tua email."}</p><button disabled={busy} type="button" onClick={()=>void run("evidence")}>Scarica registrazione della firma</button></>:<><p>Leggi tutte le pagine del documento. Il codice sarà inviato a <strong>{view?.maskedEmail??"…"}</strong>.</p><button type="button" disabled={!ready||busy||!view||view.status!=="PENDING"||view.codeSendsRemaining===0||Boolean(view.resendAfter&&Date.parse(view.resendAfter)>now)} onClick={()=>void run("otp")}>{view?.otpExpiresAt?"Richiedi un nuovo codice":"Invia codice email"}</button>
-   {view?.otpDelivery?<p className="signing-hint" role="status">{view.otpDelivery==="SENT"?"Invio del codice accettato dal servizio email. Controlla anche la posta indesiderata.":view.otpDelivery==="FAILED"?"Invio non riuscito. Richiedi un nuovo codice dopo un minuto.":"Codice in coda. Questa pagina controlla l’esito dell’invio."}</p>:null}
-   <form onSubmit={e=>{e.preventDefault();void run("confirm");}}><label htmlFor="signing-code">Codice ricevuto per email</label><input id="signing-code" name="one-time-code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,""))} required disabled={!ready||busy}/><p className="signing-hint">6 cifre · valido 10 minuti dalla richiesta. Puoi incollare il codice.</p><label className="signing-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} disabled={!ready||busy}/><span>{view?.consent??"Confermo di aver letto il documento."}</span></label><button className="signing-primary" type="submit" disabled={!ready||busy||!consent||code.length!==6||view?.otpDelivery!=="SENT"||view.attemptsRemaining===0}>{busy?"Verifica in corso…":"Conferma e firma contratto"}</button></form>{view?<p className="signing-hint">Collegamento valido fino al {date(view.expiresAt)}. Per correggere i dati, contatta il noleggiatore prima di firmare.</p>:null}</>}
+   {error&&view?<div className="signing-alert" role="alert">{error}</div>:null}
+   {view?.status==="SIGNED"?<><p>La firma è stata registrata il {date(view.signedAt!)}.</p><p>{view.copyDelivery==="SENT"?"La copia è stata accettata dal servizio email.":view.copyDelivery==="FAILED"?"Invio della copia non riuscito. Puoi scaricarla qui e contattare il noleggiatore.":"La copia del documento e la registrazione della firma sono in coda per la tua email."}</p><button disabled={busy} type="button" onClick={()=>void run("evidence")}>Scarica registrazione della firma</button></>:<><p>Leggi tutte le pagine del documento. Il codice sarà inviato a <strong>{view?.maskedEmail??"…"}</strong>.</p><button type="button" disabled={!ready||busy||!view||view.status!=="PENDING"||Date.parse(view.expiresAt)<=now||view.codeSendsRemaining===0||Boolean(view.resendAfter&&Date.parse(view.resendAfter)>now)} onClick={()=>void run("otp")}>{view?.otpExpiresAt?"Richiedi un nuovo codice":"Invia codice email"}</button>
+   <form onSubmit={e=>{e.preventDefault();if(!busy&&!blocker)void run("confirm");}}>
+    <label htmlFor="signing-code">Codice ricevuto per email</label>
+    <input id="signing-code" name="one-time-code" type="text" inputMode="numeric" autoComplete="one-time-code"
+     pattern="[0-9]{6}" value={code} onChange={e=>setCode(normalizeSigningCode(e.target.value))}
+     aria-describedby="signing-instructions" required disabled={!ready||busy}/>
+    <p id="signing-instructions" className="signing-hint">
+     6 cifre · valido 10 minuti dalla richiesta. Puoi incollare il codice.
+     {view?.otpDelivery==="SENT"&&!code&&view.otpExpiresAt&&Date.parse(view.otpExpiresAt)>now
+      ?" Controlla anche Aggiornamenti e posta indesiderata.":null}
+    </p>
+    <label className="signing-consent">
+     <input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} required disabled={!ready||busy}/>
+     <span>{view?.consent??"Confermo di aver letto il documento."}</span>
+    </label>
+    <p id="signing-next" role="status" className="signing-hint">
+     {busy?"Verifica in corso…":blocker??"Puoi confermare la firma del contratto."}
+    </p>
+    <button className="signing-primary" type="submit" aria-describedby="signing-next" disabled={busy||!!blocker}>
+     {busy?"Verifica in corso…":"Conferma e firma contratto"}
+    </button>
+   </form>
+   {view?<p className="signing-hint">Collegamento valido fino al {date(view.expiresAt)}. Per correggere i dati, contatta il noleggiatore prima di firmare.</p>:null}</>}
    {notice?<p role="status" className="signing-notice">{notice}</p>:null}
   </aside></div><footer className="signing-footer">Documento di {view?.issuerName??"noleggio"} · Gestito con Fleetum</footer>
  </main>;

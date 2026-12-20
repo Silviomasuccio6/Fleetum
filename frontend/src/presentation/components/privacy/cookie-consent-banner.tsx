@@ -36,14 +36,14 @@ const messages = {
   }
 };
 
-export const CookieConsentBanner = () => {
+export const CookieConsentBanner = ({ inlineNotice = false }: { inlineNotice?: boolean } = {}) => {
   const { language } = useFleetumLanguage();
   const t = messages[language];
   const [ready, setReady] = useState(false);
   const [saved, setSaved] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [analytics, setAnalytics] = useState(false);
-  const [departing, setDeparting] = useState(false);
+  const [departing, setDeparting] = useState<false | "inline" | "floating">(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -96,10 +96,12 @@ export const CookieConsentBanner = () => {
   const save = useCallback((next: boolean, clickDetail: number) => {
     setSaveFailed(!saveCookieConsent(next));
     restoreFocus.current = true;
-    setDeparting(clickDetail > 0 && typeof panel.current?.animate === "function" &&
-      !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const animate = clickDetail > 0 && typeof panel.current?.animate === "function" &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // Keep the original position during the animation, even after the choice is stored.
+    setDeparting(animate ? (inlineNotice && !saved ? "inline" : "floating") : false);
     setExpanded(false);
-  }, []);
+  }, [inlineNotice, saved]);
 
   const close = useCallback((clickDetail: number) => {
     if (!saved) { save(false, clickDetail); return; }
@@ -131,7 +133,8 @@ export const CookieConsentBanner = () => {
       )}
       {(!saved || expanded || departing) && (
         <section ref={panel} className="fleetum-cookie-banner" role="dialog" aria-label={t.title}
-          aria-hidden={departing || undefined}
+          data-inline={(inlineNotice && !saved) || departing === "inline" || undefined}
+          aria-hidden={departing ? true : undefined}
           onKeyDown={(event) => {
             if (event.key === "Escape") { event.preventDefault(); close(0); }
           }}>
