@@ -39,3 +39,16 @@ test('commerce controls, validation and dynamic accessible names translate both 
  for(const text of ['Nome listino','Nome pacchetto','Nome tariffario','Pacchetto predefinito','Tariffario predefinito','Anteprima compilata','Logo intestazione','Sezioni listino','Firma contratto','Canvas firma contratto','Modalità sola lettura.','Inserisci un nome tra 2 e 150 caratteri.'])assert.notEqual(translateText(text,'en'),text,text);
  assert.equal(translateText('Apri listino Synthetic','en'),'Open price list Synthetic');assert.equal(reverseTranslateText('Open price list Synthetic'),'Apri listino Synthetic');assert.equal(translateText('Nome listino','it'),'Nome listino');
 });
+test('signing availability and inactive account messages have distinct translations', () => {
+ const messages = [
+  'La firma in presenza e la firma via email non sono ancora attive. Contatta l’assistenza Fleetum.',
+  'Invio email non configurato. La firma in presenza resta disponibile.',
+  'Questa email è associata a un profilo disattivato. Contatta l’assistenza per riutilizzarla.',
+  'Email già presente in questa azienda'
+ ];
+ for (const message of messages) {
+  const translation = translateText(message, 'en');
+  assert.notEqual(translation, message);
+  assert.equal(reverseTranslateText(translation), message);
+ }
+});

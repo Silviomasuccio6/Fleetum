@@ -41,6 +41,9 @@ const TRANSLATIONS_IT_EN: Record<string, string> = {
   "Apri emissione e firma": "Open issuance and signing",
   "Consulta firma": "View signature",
   "Prezzo concordato registrato": "Recorded agreed price",
+  "La firma in presenza e la firma via email non sono ancora attive. Contatta l’assistenza Fleetum.": "In-person and email signing are unavailable. Contact Fleetum support.",
+  "Questa email è associata a un profilo disattivato. Contatta l’assistenza per riutilizzarla.": "This email belongs to a deactivated account. Contact support to reuse it.",
+  "Email già presente in questa azienda": "Email already registered with this company",
   "Invio email non configurato. La firma in presenza resta disponibile.": "Email delivery is not configured. In-person signing remains available.",
   "Trasforma prima la prenotazione in contratto e conferma il riepilogo.": "Create the rental contract and confirm the summary first.",
 

@@ -27,7 +27,7 @@ export function ContractSigningPanel({bookingId,canManage,onFreeze,onSigned,onRe
  return <section className="rounded-lg border bg-card p-4 space-y-3" aria-label="Firma del contratto" aria-busy={busy}>
   <div><h3 className="font-semibold">Firma del contratto</h3><p className="text-sm text-muted-foreground">Il cliente legge il PDF conservato e firma in presenza oppure con un codice ricevuto per email.</p></div>
   {error?<p role="alert" className="text-sm text-destructive">{error}</p>:null}
-  {!data?<p role="status">Verifica della firma…</p>:!data.configured?<p className="text-sm">Il servizio di firma email deve essere configurato dall’amministratore.</p>:null}
+  {!data?<p role="status">Verifica della firma…</p>:!data.configured?<p className="text-sm">La firma in presenza e la firma via email non sono ancora attive. Contatta l’assistenza Fleetum.</p>:null}
   {request?<div role="status" className="text-sm space-y-1"><p className="font-medium">{request.status==="SIGNED"?"Firma registrata":request.status==="PENDING"?"In attesa del cliente":request.status==="EXPIRED"?"Invito scaduto":"Invito revocato"} · Versione {request.version}</p>
    <p>{request.method==="IN_PERSON"?"In presenza":request.maskedEmail} · {request.signedAt?new Date(request.signedAt).toLocaleString("it-IT"):"Scadenza "+new Date(request.expiresAt).toLocaleString("it-IT")}</p>
    {request.sourceChanged?<p className="text-destructive">I dati della pratica sono cambiati: revoca l’invito e prepara una nuova versione.</p>:null}

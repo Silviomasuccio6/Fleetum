@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { assertNewPasswordLength } from "../../../shared/security/new-password.js";
 import bcrypt from "bcryptjs";
 import { prisma } from "../../../infrastructure/database/prisma/client.js";
@@ -18,6 +19,26 @@ export class ManageUsersUseCases {
     return this.userRepository.listRoles();
   }
 
+  private async createAccount(input: Parameters<PrismaUserRepository["create"]>[0]) {
+    try {
+      return await this.userRepository.create(input);
+    } catch (error) {
+      // The active-user lookup omits deactivated users. They still own the unique key.
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
+      const target = error.meta?.target;
+      if (error.meta?.modelName !== "User" || !Array.isArray(target) ||
+          target.length !== 2 || !target.includes("tenantId") || !target.includes("email")) throw error;
+      const existing = await prisma.user.findUnique({
+        where: { tenantId_email: { tenantId: input.tenantId, email: input.email } },
+        select: { deletedAt: true }
+      });
+      const message = existing?.deletedAt
+        ? "Questa email è associata a un profilo disattivato. Contatta l’assistenza per riutilizzarla."
+        : "Email già presente in questa azienda";
+      throw new AppError(message, 409, "CONFLICT");
+    }
+  }
+
   async create(
     tenantId: string,
     input: {
@@ -34,7 +55,7 @@ export class ManageUsersUseCases {
     if (existing) throw new AppError("Email già presente nel tenant", 409, "CONFLICT");
 
     const passwordHash = await bcrypt.hash(input.password, 12);
-    return this.userRepository.create({
+    return this.createAccount({
       tenantId,
       email: input.email,
       passwordHash,
@@ -79,7 +100,7 @@ export class ManageUsersUseCases {
     if (existing) throw new AppError("Email già presente nel tenant", 409, "CONFLICT");
 
     const placeholderPassword = await bcrypt.hash(createRawToken(), 12);
-    const user = await this.userRepository.create({
+    const user = await this.createAccount({
       tenantId,
       email: input.email,
       passwordHash: placeholderPassword,
