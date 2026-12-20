@@ -57,8 +57,32 @@ if [ "${1:-}" = "--check-references" ]; then
   fi
 fi
 
+archive_uploads() {
+  local identity image
+  if [[ "$UPLOADS_DIR" != /opt/fleetum/uploads ]]; then
+    tar -czf - -C "$(dirname "$UPLOADS_DIR")" "$ARCHIVE_ROOT"
+    return
+  fi
+
+  # Private objects are 0600 under the backend UID. Reuse its exact local
+  # image, without the app environment, network or write access to uploads.
+  [[ ! -L "$UPLOADS_DIR" ]] || return 1
+  identity="$(docker inspect --type container --format \
+    '{{.Image}}|{{.Config.User}}{{range .Mounts}}{{if eq .Destination "/app/backend/uploads"}}|{{.Type}}|{{.Source}}{{end}}{{end}}' \
+    fleetum_backend)" || return 1
+  image="${identity%%|*}"
+  [[ "$image" =~ ^sha256:[0-9a-f]{64}$ && "$identity" = "$image|node|bind|$UPLOADS_DIR" ]] || return 1
+  docker run --rm --pull=never --network=none --read-only --cap-drop=ALL \
+    --security-opt=no-new-privileges --user=node \
+    --mount "type=bind,src=$UPLOADS_DIR,dst=/app/backend/uploads,readonly" \
+    --entrypoint /bin/tar "$image" -czf - -C /app/backend uploads
+}
+
 log "starting uploads backup: $OUTPUT_FILE"
-tar -czf "$TMP_FILE" -C "$(dirname "$UPLOADS_DIR")" "$ARCHIVE_ROOT" || fail "uploads tar failed"
+# Do not put document paths in CI logs or alerts. Reject a partial stream
+# before moving it into the backup set or attempting offsite replication.
+archive_uploads > "$TMP_FILE" 2>/dev/null || fail "uploads tar failed"
+tar -tzf "$TMP_FILE" >/dev/null 2>&1 || fail "uploads archive verification failed"
 mv "$TMP_FILE" "$OUTPUT_FILE"
 chmod 600 "$OUTPUT_FILE"
 verify_backup_file "$OUTPUT_FILE" "$MIN_BACKUP_BYTES"
