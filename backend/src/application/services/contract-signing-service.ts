@@ -157,7 +157,8 @@ export class ContractSigningService {
    const generation=row.otpGeneration+1,code=crypt.code(),browserHash=crypt.hash(proof.nonce);
    const updated=await tx.contractSigningRequest.update({where:{id:row.id},data:{otpGeneration:generation,otpSendCount:{increment:1},otpAttempts:0,otpHash:crypt.otpDigest({requestId:row.id,generation,documentHash:row.documentSha256,browserHash,code}),browserHash,otpExpiresAt:new Date(now.getTime()+10*60000),lastOtpAt:now,documentRequestedAt:new Date(proof.at)}});
    const otpQueueId=await this.enqueue(tx,updated,"OTP",generation,{code});
-   const latest=await tx.contractSigningRequest.update({where:{id:row.id},data:{otpQueueId}});return this.summary(tx,latest);
+   const latest=await tx.contractSigningRequest.update({where:{id:row.id},data:{otpQueueId}});
+   return {otpQueueId,view:await this.summary(tx,latest)};
   });
  }
  private async storeSignature(row:ContractSigningRequest,evidence:Record<string,unknown>,signature:string|undefined,commit:(tx:Db,storedId:string,sha:string)=>Promise<unknown>){

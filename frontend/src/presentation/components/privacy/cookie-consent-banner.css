@@ -25,6 +25,13 @@
   max-height: calc(100dvh - 24px); overflow: auto;
   border-radius: 22px; padding: 18px 20px;
 }
+/* The initial notice must not cover the document, consent or signing button. */
+.fleetum-cookie-banner[data-inline="true"] {
+  position: relative;
+  inset: auto;
+  width: calc(100% - 24px);
+  margin-block: 12px;
+}
 .fleetum-cookie-banner[aria-hidden="true"] { pointer-events: none; }
 .fleetum-cookie-copy { padding-right: 36px; }
 .fleetum-cookie-banner h2 { margin: 0 0 5px; font-size: 1.05rem; font-weight: 720; line-height: 1.35; color: var(--cookie-text); }

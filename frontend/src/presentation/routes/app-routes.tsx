@@ -76,7 +76,7 @@ export const AppRoutes = () => {
   return (
   <>
     <GlobalTextTranslator />
-    <CookieConsentBanner />
+    <CookieConsentBanner inlineNotice={/^\/firma-contratto\/?$/i.test(pathname)} />
     <RouteErrorBoundary>
       <Routes>
       <Route path="/firma-contratto" element={withPageLoader(<ContractSigningPage />)} />

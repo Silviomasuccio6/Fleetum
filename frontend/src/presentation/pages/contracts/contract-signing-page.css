@@ -5,3 +5,7 @@
 .signing-pdf-navigation{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;color:#273341}.signing-pdf-navigation button{background:#fff;color:#192533}.signing-pdf-navigation span{font-variant-numeric:tabular-nums;font-size:14px}
 
 .signing-pdf-navigation{flex-wrap:wrap}.signing-pdf-navigation select{min-height:44px;border:1px solid #cbd4df;border-radius:8px;background:#fff;color:#192533;padding:6px;font:inherit;font-size:14px}.signing-pdf-reader{max-width:100%}
+
+.signing-card input + .signing-hint,
+.signing-card form + .signing-hint { margin-top: 12px; }
+.signing-card .signing-consent { padding-block: 4px 16px; }
