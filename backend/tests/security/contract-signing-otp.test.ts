@@ -58,6 +58,32 @@ describe(legacyOnly?"pre-upgrade contract invitations on synthetic PostgreSQL":"
  });
  after(async()=>{emailSender.send=originalSend;if(server?.listening)await new Promise<void>(resolve=>server.close(()=>resolve()));await prisma.$disconnect();});
  if(!legacyOnly){
+ test("no configured signing key: neither in-person nor email can produce a signature request", async()=>{
+   const p=await newPractice();
+   await convertPractice(p);
+   const delivered=mail.length;
+   const before=await prisma.emailQueue.count({where:{tenantId:ids.a}});
+   const key=env.CONTRACT_SIGNING_KEY;
+   try {
+    env.CONTRACT_SIGNING_KEY="";
+    const state=await api(p.path+"/contract/signing");
+    assert.equal(state.status,200);
+    const status=await state.json() as any;
+    assert.equal(status.configured,false);
+    assert.equal(status.emailConfigured,false);
+    for(const mode of ["","/in-person"]){
+     const result=await fetch(base+p.path+"/contract/signing"+mode,{
+        method:"POST",headers:{Authorization:"Bearer "+tokens.admin,"X-Fleetum-Site":"all","X-Idempotency-Key":crypto.randomUUID(),"Content-Type":"application/json"},
+        body:JSON.stringify(mode?{}:{recipient:"signer@example.invalid"})
+     });
+     assert.equal(result.status,503);
+     assert.equal((await result.json() as any).error,"CONTRACT_SIGNING_UNAVAILABLE");
+    }
+    assert.equal(await prisma.contractSigningRequest.count({where:{contractId:p.contract.id}}),0);
+    assert.equal(await prisma.emailQueue.count({where:{tenantId:ids.a}}),before);
+    assert.equal(mail.length,delivered);
+   } finally {env.CONTRACT_SIGNING_KEY=key;}
+ });
  test("invitation capabilities are encrypted and the PDF download keeps the frozen bytes",async()=>{
   const p=await issue();const queued=await prisma.emailQueue.findUniqueOrThrow({where:{id:p.row.inviteQueueId!}});assert.ok(!JSON.stringify(queued).includes(p.token));assert.equal(queued.status,"SENT");
   const stored=await prisma.storedFileObject.findUniqueOrThrow({where:{id:p.row.storedFileObjectId}});assert.equal(stored.visibility,"private");assert.equal(stored.checksumSha256,p.row.documentSha256);

@@ -113,4 +113,37 @@ describe("E02 company resources and shared operational catalogs",()=>{
     const response=await call("manager","/users/invite",{method:"POST",body:{...invite,email:`${run}-allowed-invite@example.invalid`}});assert.equal(response.status,201,await response.text());assert.equal(sent.length,1);
     const user=await prisma.user.findFirstOrThrow({where:{tenantId:ids.a,email:`${run}-allowed-invite@example.invalid`}});assert.equal(user.status,"INVITED");assert.equal(await prisma.invitationToken.count({where:{userId:user.id}}),1);
   });
+  it("reports a conflict on create and invite after deactivation without reviving the account", async () => {
+    const email = run + "-deactivated@example.invalid";
+    const body = { ...invite, email };
+    const create = () => call("manager", "/users", {
+      method: "POST", body: { ...body, password: "Synthetic-Only-123!" }
+    });
+    const first = await create();
+    assert.equal(first.status, 201);
+    const { id } = await first.json() as { id: string };
+    assert.equal((await call("manager", "/users/" + id, { method: "DELETE" })).status, 204);
+    const archived = await prisma.user.findUniqueOrThrow({ where: { id } });
+    assert.ok(archived.deletedAt);
+    assert.equal(archived.status, "SUSPENDED");
+    const count = sent.length;
+    const second = await create();
+    const invitation = await call("manager", "/users/invite", { method: "POST", body });
+    assert.equal(sent.length, count);
+    assert.equal(await prisma.invitationToken.count({ where: { userId: id } }), 0);
+    assert.equal(await prisma.user.count({ where: { tenantId: ids.a, email } }), 1);
+    assert.deepEqual(await prisma.user.findUniqueOrThrow({ where: { id } }), archived);
+    assert.deepEqual([second.status, invitation.status], [409, 409]);
+    for (const result of [second, invitation]) {
+      const problem = await result.json() as { error: string; message: string };
+      assert.equal(problem.error, "CONFLICT");
+      assert.match(problem.message, /disattivat/i);
+      absent(problem, id, email);
+    }
+    const other = await call("foreign", "/users", {
+      method: "POST", body: { ...body, password: "Synthetic-Only-123!" }
+    });
+    assert.equal(other.status, 201);
+    assert.equal((await other.json() as { tenantId: string }).tenantId, ids.b);
+  });
 });
