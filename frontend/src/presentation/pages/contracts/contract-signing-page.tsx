@@ -6,10 +6,48 @@ import {normalizeSigningCode,pendingOtpUntil,signingBlocker} from "./signing-otp
 import "./contract-signing-page.css";
 const date=(value:string)=>new Date(value).toLocaleString("it-IT");
 const download=(url:string,name:string)=>{const link=document.createElement("a");link.href=url;link.download=name;link.click();};
+// Key this viewer by document version. The original must disappear as soon as
+// confirmation succeeds, including when a later resolve reconciles a lost reply.
+function SigningDocument({view,token,onReady}:{view:SigningView;token:string;onReady:()=>void}){
+ const signed=view.status==="SIGNED";
+ const expected=signed?view.signedDocumentSha256:view.documentSha256;
+ const [document,setDocument]=useState<{url:string;bytes:Uint8Array}|null>(null);
+ const [failure,setFailure]=useState("");
+ const [attempt,setAttempt]=useState(0);
+ useEffect(()=>{
+  const controller=new AbortController();
+  let url="";
+  void(async()=>{
+   try{
+    if(!expected)throw new Error("Impronta del PDF non disponibile. Contatta il noleggiatore.");
+    const response=await publicSigningRequest("document",token,signed?{signed:true}:{},controller.signal);
+    const blob=await response.blob();
+    const bytes=new Uint8Array(await blob.arrayBuffer());
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
+    if(hash!==expected)throw new Error("Il documento non supera la verifica di integrità. Contatta il noleggiatore.");
+    if(controller.signal.aborted)return;
+    url=URL.createObjectURL(blob);
+    setDocument({url,bytes});
+   }catch(e){if(!controller.signal.aborted)setFailure((e as Error).message);}
+  })();
+  return()=>{controller.abort();if(url)URL.revokeObjectURL(url);};
+ },[token,signed,expected,attempt]);
+ return <section className="signing-document" aria-label={signed?"Contratto firmato":"Documento da sottoscrivere"}>
+  <div className="signing-document-head">
+   <div><h2>{view.documentTitle??"Contratto"}</h2><p>Versione {view.version} · {signed?"PDF firmato":"PDF conservato"}</p></div>
+   {document&&<button type="button" onClick={()=>download(document.url,(signed?"Contratto_firmato_":"Contratto_")+view.bookingCode+".pdf")}>
+    {signed?"Scarica PDF firmato":"Scarica PDF"}
+   </button>}
+  </div>
+  {document?<><SigningPdfReader bytes={document.bytes} onReady={onReady}/>
+   <a href={document.url} target="_blank" rel="noreferrer">Apri il PDF in una nuova scheda</a></>
+   :failure?<div className="signing-alert" role="alert">{failure} <button type="button" onClick={()=>{setFailure("");setAttempt(n=>n+1);}}>Riprova a caricare il PDF</button></div>
+   :<div className="signing-placeholder" role="status">{signed?"Caricamento della copia firmata…":"Verifica e caricamento del documento…"}</div>}
+ </section>;
+}
 export function ContractSigningPage(){
- const[documentBytes,setDocumentBytes]=useState<Uint8Array|null>(null);
  const token=useRef(new URLSearchParams(window.location.hash.slice(1)).get("token")??"");
- const[view,setView]=useState<SigningView|null>(null),[documentUrl,setDocumentUrl]=useState(""),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[code,setCode]=useState(""),[consent,setConsent]=useState(false),[notice,setNotice]=useState("");
+ const[view,setView]=useState<SigningView|null>(null),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[code,setCode]=useState(""),[consent,setConsent]=useState(false),[notice,setNotice]=useState("");
  const[now,setNow]=useState(Date.now());
  const refreshDelivery=useRef<(() => void) | null>(null);
  const blocker=signingBlocker(view,ready,code,consent,now);
@@ -27,20 +65,16 @@ export function ContractSigningPage(){
    document.removeEventListener("visibilitychange",tick);
   };
  },[view?.status]);
- const confirmation=useRef(crypto.randomUUID()),mounted=useRef(false),pending=useRef(false),documentRef=useRef(""),epoch=useRef(0);
+ const confirmation=useRef(crypto.randomUUID()),mounted=useRef(false),pending=useRef(false),epoch=useRef(0);
  useEffect(()=>{mounted.current=true;const generation=++epoch.current,controller=new AbortController();const meta=document.createElement("meta");meta.name="referrer";meta.content="no-referrer";document.head.append(meta);const robots=document.createElement("meta");robots.name="robots";robots.content="noindex, nofollow";document.head.append(robots);document.title="Firma contratto · Fleetum";
   // Keep the capability out of subsequent navigation and browser history entries.
   if(token.current)window.history.replaceState(null,"",window.location.pathname+window.location.search);
   void(async()=>{try{
    if(!/^[A-Za-z0-9_-]{43}$/.test(token.current))throw new Error("Apri il collegamento ricevuto dal noleggiatore per leggere il tuo contratto.");
    const summary=await(await publicSigningRequest("resolve",token.current,{},controller.signal)).json() as SigningView;
-   const pdf=await publicSigningRequest("document",token.current,{},controller.signal),blob=await pdf.blob();
-   const data=new Uint8Array(await blob.arrayBuffer());
-   const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",data)),b=>b.toString(16).padStart(2,"0")).join("");
-   if(hash!==summary.documentSha256)throw new Error("Il documento non supera la verifica di integrità. Contatta il noleggiatore.");
-   if(controller.signal.aborted||generation!==epoch.current)return;const url=URL.createObjectURL(blob);documentRef.current=url;setDocumentUrl(url);setDocumentBytes(data);setView(summary);
+   if(!controller.signal.aborted&&generation===epoch.current)setView(summary);
   }catch(e){if(!controller.signal.aborted&&generation===epoch.current)setError((e as Error).message);}})();
-  return()=>{mounted.current=false;controller.abort();meta.remove();robots.remove();if(documentRef.current){URL.revokeObjectURL(documentRef.current);documentRef.current="";}};
+  return()=>{mounted.current=false;controller.abort();meta.remove();robots.remove();};
  },[]);
  // The mail worker may finish while the signer is in their email app. Follow the
  // actual validity window and recheck when they return, without requesting a new OTP.
@@ -127,9 +161,10 @@ export function ContractSigningPage(){
  return <main className="contract-signing" translate="no" lang="it"><header className="signing-header"><span className="signing-wordmark">Fleetum<span> / Contratti</span></span><span>Documento riservato</span></header>
   <div className="signing-intro"><p className="signing-eyebrow">{view?.issuerName??"Il tuo contratto di noleggio"}</p><h1>{view?.status==="SIGNED"?"Firma completata":"Leggi. Verifica. Firma."}</h1><p>{view?`${view.bookingCode} · ${view.signerName}`:"Il documento e la conferma della firma, in un unico spazio."}</p></div>
   {error&&!view?<div className="signing-alert" role="alert">{error}</div>:null}
-  <div className="signing-grid"><section className="signing-document" aria-label="Documento da sottoscrivere"><div className="signing-document-head"><div><h2>{view?.documentTitle??"Contratto"}</h2>{view?<p>Versione {view.version} · PDF conservato</p>:null}</div>{documentUrl?<button type="button" onClick={()=>download(documentUrl,`Contratto_${view?.bookingCode}.pdf`)}>Scarica PDF</button>:null}</div>
-   {documentUrl?<>{documentBytes?<SigningPdfReader bytes={documentBytes} onReady={()=>setReady(true)}/>:null}<a href={documentUrl} target="_blank" rel="noreferrer">Apri il PDF in una nuova scheda</a></>:<div className="signing-placeholder" role="status">{error?"Documento non disponibile":"Verifica e caricamento del documento…"}</div>}
-  </section><aside className="signing-card" aria-busy={busy}><p className="signing-step">{view?.status==="SIGNED"?"Completato":"La tua conferma"}</p><h2>{view?.status==="SIGNED"?"Contratto sottoscritto":"Firma tramite email"}</h2>
+  <div className="signing-grid">
+   {view?<SigningDocument key={view.id+":"+view.status} view={view} token={token.current} onReady={()=>setReady(true)}/>
+    :<section className="signing-document"><div className="signing-placeholder" role="status">{error?"Documento non disponibile":"Verifica e caricamento del documento…"}</div></section>}
+   <aside className="signing-card" aria-busy={busy}><p className="signing-step">{view?.status==="SIGNED"?"Completato":"La tua conferma"}</p><h2>{view?.status==="SIGNED"?"Contratto sottoscritto":"Firma tramite email"}</h2>
    {error&&view?<div className="signing-alert" role="alert">{error}</div>:null}
    {view?.status==="SIGNED"?<><p>La firma è stata registrata il {date(view.signedAt!)}.</p><p>{view.copyDelivery==="SENT"?"La copia è stata accettata dal servizio email.":view.copyDelivery==="FAILED"?"Invio della copia non riuscito. Puoi scaricarla qui e contattare il noleggiatore.":"La copia del documento e la registrazione della firma sono in coda per la tua email."}</p><button disabled={busy} type="button" onClick={()=>void run("evidence")}>Scarica registrazione della firma</button></>:<><p>Leggi tutte le pagine del documento. Il codice sarà inviato a <strong>{view?.maskedEmail??"…"}</strong>.</p><button type="button" disabled={!ready||busy||!view||view.status!=="PENDING"||Date.parse(view.expiresAt)<=now||view.codeSendsRemaining===0||Boolean(view.resendAfter&&Date.parse(view.resendAfter)>now)} onClick={()=>void run("otp")}>{view?.otpExpiresAt?"Richiedi un nuovo codice":"Invia codice email"}</button>
    <form onSubmit={e=>{e.preventDefault();if(!busy&&!blocker)void run("confirm");}}>

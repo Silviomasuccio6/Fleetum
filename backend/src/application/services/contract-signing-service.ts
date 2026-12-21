@@ -82,7 +82,7 @@ export class ContractSigningService {
   if(previous){if(!replayHashes.includes(previous.requestHash)||previous.contractId!==source.contract.id)throw new AppError("Richiesta già utilizzata con dati differenti",409,"IDEMPOTENCY_CONFLICT");return{...await this.summary(prisma,previous),duplicate:true};}
   assertContractIssued(source.contract);
   assertSigningReady(source);
-  const bytes=await buildEnterpriseContractPdf(source.input);
+  const bytes=await buildEnterpriseContractPdf(source.input,{emailSigning:method==="EMAIL_OTP"});
   if(bytes.length>3*1024*1024)throw new AppError("Il documento è troppo grande per la firma online",413,"CONTRACT_SIGNING_DOCUMENT_TOO_LARGE");
   const id=crypto.randomUUID(),token=crypt.token(),documentSha256=signingHash(bytes),expiresAt=new Date(Date.now()+48*3600000);
   try{
@@ -282,12 +282,28 @@ export class ContractSigningService {
   if(!row)throw new AppError("Versione non disponibile",404,"NOT_FOUND");
   return this.readPdf(row,true);
  }
+ async publicSignedDocument(token:string){
+  const row=await this.publicTransaction(token,async(_tx,current)=>{
+   if(current.status!=="SIGNED"||!current.signedStoredFileObjectId||!current.signedDocumentSha256)throw unavailable();
+   return current;
+  });
+  this.assertSigningEvidence(row);
+  if((row.evidence as Prisma.JsonObject).signedDocumentSha256!==row.signedDocumentSha256)throw unavailable();
+  const bytes=await this.readPdf(row,true);
+  await this.publicTransaction(token,async(_tx,current)=>{
+   if(current.id!==row.id||current.status!=="SIGNED"||current.signedDocumentSha256!==row.signedDocumentSha256)throw unavailable();
+  });
+  return{bytes,filename:`Contratto_firmato_${row.bookingCode.replace(/[^a-zA-Z0-9_-]/g,"_")}.pdf`};
+ }
  async publicEvidence(token:string){
   const row=await this.publicTransaction(token,async(_tx,current)=>{if(current.status!=="SIGNED")throw unavailable();return current;});
   return this.evidencePdf(row);
  }
- async evidencePdf(row:ContractSigningRequest){
+ private assertSigningEvidence(row:ContractSigningRequest){
   if(row.status!=="SIGNED"||!row.evidence||!this.crypt().equal(this.crypt().evidenceMac(stableSigningJson(row.evidence)),row.evidenceMac??""))throw new AppError("Registrazione della firma non disponibile",503,"CONTRACT_SIGNING_EVIDENCE_UNAVAILABLE");
+ }
+ async evidencePdf(row:ContractSigningRequest){
+  this.assertSigningEvidence(row);
   return buildSigningEvidencePdf(row);
  }
  async dispatchEmail(item:Pick<EmailQueue,"id"|"tenantId"|"meta"|"recipient"|"subject"|"body"|"type">,processingToken:string,currentTime:()=>Date,leaseMs:number,start:(message:Partial<SendEmailInput>)=>Promise<Receipt>,storedReceipt:Receipt|null){

@@ -3,7 +3,7 @@ import {contractPdfFonts,CONTRACT_PDF_LAYOUT} from "./contract-pdf-fonts.js";
 import {AppError} from "../../shared/errors/app-error.js";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import { PDFDocument, PDFName, PDFNumber, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import { storageProvider } from "../../infrastructure/storage/storage-provider.js";
 
 type ContractBranding = {
@@ -319,7 +319,52 @@ const compactJoin = (...values: Array<string | null | undefined>) =>
     .filter(Boolean)
     .join(" · ");
 
-export const buildEnterpriseContractPdf = async (input: EnterpriseContractPdfInput): Promise<Buffer> => {
+export const EMAIL_CONTRACT_LAYOUT = CONTRACT_PDF_LAYOUT + " / email OTP";
+const otpTop = PDFName.of("FleetumOtpTop");
+const clientX = MARGIN_X + 225;
+const operatorX = MARGIN_X + 390;
+const signatureHeight = 110;
+
+/** Fill only the reserved space on a copy of the exact document shown to the signer. */
+export async function fillCustomerOtpField(pdf: PDFDocument, signerName: string, signedAt: Date) {
+  const page = pdf.getPages().at(-1);
+  const position = page?.node.get(otpTop);
+  const top = position instanceof PDFNumber ? position.asNumber() : NaN;
+  if (!page || !Number.isFinite(top) || top < MARGIN_BOTTOM + signatureHeight ||
+      top > page.getHeight() - 32 || page.getWidth() !== PAGE_W || !signerName.trim()) {
+    throw new AppError("Riquadro della firma cliente non disponibile.", 409, "CONTRACT_SIGNATURE_FIELD_INVALID");
+  }
+  const { regular, bold, validate } = await contractPdfFonts(pdf);
+  validate(signerName);
+  const ink = hexToRgb("#1f3763");
+  const accent = hexToRgb("#116654");
+  const width = operatorX - clientX - 12;
+  let size = 10.5;
+  let lines = wrapLines(signerName, width, bold, size);
+  if (lines.length > 2) {
+    size = 8.5;
+    lines = wrapLines(signerName, width, bold, size);
+  }
+  // Never clip an identity or let it run into the operator's field.
+  if (lines.length > 3) lines = ["Nome completo in allegato"];
+  const localTime = new Intl.DateTimeFormat("it-IT", {
+    day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Rome",
+    hour: "2-digit", minute: "2-digit", second: "2-digit"
+  }).format(signedAt);
+  page.drawText(localTime, { x: MARGIN_X + 16, y: top - 53, font: regular, size: 10, color: ink });
+  lines.forEach((line, index) => {
+    page.drawText(line, { x: clientX, y: top - 53 - 11 * index, font: bold, size, color: ink });
+  });
+  const labelY = top - 69 - 11 * (lines.length - 1);
+  page.drawLine({start:{x:clientX,y:labelY+3},end:{x:clientX+3,y:labelY},thickness:1.3,color:accent});
+  page.drawLine({start:{x:clientX+3,y:labelY},end:{x:clientX+9,y:labelY+7},thickness:1.3,color:accent});
+  page.drawText("Firmato con OTP via email", { x: clientX + 14, y: labelY, font: bold, size: 8.5, color: accent });
+  page.node.delete(otpTop);
+}
+
+export const buildEnterpriseContractPdf = async (
+  input: EnterpriseContractPdfInput, { emailSigning = false }: { emailSigning?: boolean } = {}
+): Promise<Buffer> => {
   const requestedPrimary=sanitizeHex(input.branding?.brandPrimary,"#1f3763");
   const linear=(value:number)=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4;
   const components=[1,3,5].map(offset=>linear(parseInt(requestedPrimary.slice(offset,offset+2),16)/255));
@@ -331,7 +376,7 @@ export const buildEnterpriseContractPdf = async (input: EnterpriseContractPdfInp
   const {regular:regularFont,bold:boldFont,validate}=await contractPdfFonts(pdfDoc);
   validate(input);
   const headingFont=boldFont;
-  pdfDoc.setSubject(CONTRACT_PDF_LAYOUT);
+  pdfDoc.setSubject(emailSigning ? EMAIL_CONTRACT_LAYOUT : CONTRACT_PDF_LAYOUT);
 
   const companyName = asText(input.branding?.companyName, "Locatore da compilare");
   const companyAddress = asText(input.branding?.companyAddress, "Indirizzo da compilare");
@@ -408,7 +453,7 @@ export const buildEnterpriseContractPdf = async (input: EnterpriseContractPdfInp
   page.drawText("CONTRATTO DI NOLEGGIO",{x:MARGIN_X,y:PAGE_H-132,size:20,font:headingFont,color:hexToRgb(primaryHex)});
   const signed=Boolean(input.contract.signedAt??input.booking.contractSignedAt);
   const issued=Boolean(input.contract.issuedAt)||signed;
-  const state=signed?"Firma registrata":issued?"Da sottoscrivere":"BOZZA - NON EMESSO";
+  const state=signed?"Firma registrata":issued?(emailSigning?"Firma via OTP":"Da sottoscrivere"):"BOZZA - NON EMESSO";
   // This is the business revision, not the retry/version number of a signing invitation.
   const revision=`Revisione ${(input.contract.documentRevision??0)+1}`;
   const titleLines=wrapLines(asText(input.contract.title,"Contratto di noleggio"),contentWidth,regularFont,10);
@@ -586,8 +631,9 @@ export const buildEnterpriseContractPdf = async (input: EnterpriseContractPdfInp
   const drawSignatures = () => {
     const signedAt = input.contract.signedAt ?? input.booking.contractSignedAt;
     const signedDateLabel = signedAt ? formatDate(signedAt) : "Da compilare alla sottoscrizione";
-    const signedPlaceLabel = ""; // The return/pickup branch is not evidence of where the customer signed.
-    const statement = signedAt
+    const statement = emailSigning
+      ? "Il nome del firmatario e la data di sottoscrizione compaiono solo dopo la conferma del codice ricevuto via email. La registrazione della firma è allegata alla copia firmata."
+      : signedAt
       ? `Firma registrata il ${formatDateTime(signedAt)}.`
       : "Spazi per la firma su carta. Se la firma è raccolta tramite Fleetum, la registrazione è allegata al documento dopo la conferma; prima della conferma questo PDF non attesta alcuna firma.";
     const statementLines = wrapLines(statement, contentWidth, regularFont, 9);
@@ -607,7 +653,7 @@ export const buildEnterpriseContractPdf = async (input: EnterpriseContractPdfInp
     cursorY -= 6;
     ensureSpace(126, "Sottoscrizione");
     const cardTopY = cursorY;
-    const cardHeight = 110;
+    const cardHeight = signatureHeight;
     page.drawRectangle({
       x: MARGIN_X,
       y: cardTopY - cardHeight,
@@ -618,10 +664,8 @@ export const buildEnterpriseContractPdf = async (input: EnterpriseContractPdfInp
       borderWidth: 0.8
     });
     const leftX = MARGIN_X;
-    const clientX = MARGIN_X + 225;
-    const operatorX = MARGIN_X + 390;
-    page.drawText("Luogo e data", { x: leftX + 16, y: cardTopY - 32, size: 8.4, font: boldFont, color: hexToRgb("#546988") });
-    page.drawText(fitText(signedDateLabel,195,regularFont,8.4), {
+    page.drawText(emailSigning ? "Data e ora della firma (Italia)" : "Luogo e data", { x: leftX + 16, y: cardTopY - 32, size: 8.4, font: boldFont, color: hexToRgb("#546988") });
+    if (!emailSigning) page.drawText(fitText(signedDateLabel,195,regularFont,8.4), {
       x: leftX + 16,
       y: cardTopY - 55,
       size: 8.4,
@@ -629,7 +673,10 @@ export const buildEnterpriseContractPdf = async (input: EnterpriseContractPdfInp
       color: hexToRgb("#3f5478")
     });
     page.drawText("Firma cliente", { x: clientX, y: cardTopY - 32, size: 8.4, font: boldFont, color: hexToRgb("#546988") });
-    if (signatureImage) {
+    if (emailSigning) {
+      // Pagination depends on the terms. Store the measured position in the frozen PDF.
+      page.node.set(otpTop, PDFNumber.of(cardTopY));
+    } else if (signatureImage) {
       const targetHeight = 36;
       const scaled = signatureImage.scale(targetHeight / signatureImage.height);
       const maxWidth = 138;

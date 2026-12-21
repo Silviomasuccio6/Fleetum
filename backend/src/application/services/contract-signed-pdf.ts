@@ -1,14 +1,22 @@
 import {buildProfessionalSigningAppendix} from './contract-signing-appendix-pdf.js';
 import {CONTRACT_PDF_LAYOUT} from './contract-pdf-fonts.js';
+import {EMAIL_CONTRACT_LAYOUT,fillCustomerOtpField} from './enterprise-contract-pdf-service.js';
 import type {ContractSigningRequest} from '@prisma/client';
 import sharp from 'sharp';
 import {PDFDocument,rgb,StandardFonts} from 'pdf-lib';
 import {buildSigningEvidencePdf} from './contract-signing-evidence-pdf.js';
 import {AppError} from '../../shared/errors/app-error.js';
-/** Preserve the original separately; append an evidence page to its exact pages. */
+/** Keep the frozen original separate from the signed copy and its evidence. */
 export async function buildSignedContractPdf(original:Buffer,row:ContractSigningRequest,signatureDataUrl?:string){
  const pdf=await PDFDocument.load(original);
- if(pdf.getSubject()===CONTRACT_PDF_LAYOUT){
+ const emailField=pdf.getSubject()===EMAIL_CONTRACT_LAYOUT;
+ if(emailField||pdf.getSubject()===CONTRACT_PDF_LAYOUT){
+  if(emailField){
+   if(row.method!=='EMAIL_OTP'||row.status!=='SIGNED'||!row.signedAt||!row.evidence){
+    throw new AppError('Firma via email non confermata.',409,'CONTRACT_NOT_SIGNED');
+   }
+   await fillCustomerOtpField(pdf,row.signerName,row.signedAt);
+  }
   const evidence=row.evidence as Record<string,unknown>;
   // The caller seals this layout marker together with the immutable signing evidence.
   evidence.pdfLayoutVersion=2;
