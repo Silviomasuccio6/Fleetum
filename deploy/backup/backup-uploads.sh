@@ -6,6 +6,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
 
 UPLOADS_DIR="${UPLOADS_DIR:-/opt/fleetum/uploads}"
+# Docker reports bind sources without trailing slashes.
+while [[ "$UPLOADS_DIR" == */ && "$UPLOADS_DIR" != / ]]; do
+  UPLOADS_DIR="${UPLOADS_DIR%/}"
+done
 BACKUP_DIR="${BACKUP_DIR:-/opt/fleetum/backups/uploads}"
 RETENTION_DAYS="${RETENTION_DAYS:-30}"
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"

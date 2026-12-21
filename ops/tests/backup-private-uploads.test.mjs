@@ -23,7 +23,7 @@ if (name === "tar" && args[0] === "-czf") {
 }
 if (name === "docker") {
   if (args[0] === "inspect") {
-    const source = env.FAULT === "mount" ? "/unrelated" : env.UPLOADS_DIR;
+    const source = env.FAULT === "mount" ? "/unrelated" : path.resolve(env.UPLOADS_DIR);
     const id = env.FAULT === "image" ? "mutable" : env.IMAGE;
     console.log(id+"|node|bind|"+source);
   } else if (args[0] === "run" && args.includes("/bin/tar")) {
@@ -40,7 +40,7 @@ if (name === "docker") {
 if (name === "tar") process.exit(require("node:child_process").spawnSync(env.REAL_TAR,args,{stdio:"inherit"}).status);
 `;
 
-function fixture(t) {
+function fixture(t, suffix = "") {
   const dir = mkdtempSync(join(tmpdir(), "fleetum-readonly-"));
   t.after(() => rmSync(dir, {recursive:true,force:true}));
   const bin = join(dir,"bin"), uploads = join(dir,"uploads"), dest = join(dir,"dest");
@@ -55,7 +55,7 @@ function fixture(t) {
   for (const name of ["docker","tar","rclone","curl"]) writeFileSync(join(bin,name),mock,{mode:0o755});
   const env = {
     PATH:bin+":"+process.env.PATH, TRACE:trace, FILE:file, IMAGE:image, REAL_TAR:realTar,
-    BACKUP_ENV_FILE:join(dir,"none"), BACKUP_DIR:dest, UPLOADS_DIR:uploads,
+    BACKUP_ENV_FILE:join(dir,"none"), BACKUP_DIR:dest, UPLOADS_DIR:uploads+suffix,
     RCLONE_BIN:join(bin,"rclone"), OFFSITE_RCLONE_TARGET:"test-only:backup",
     BACKUP_ALERT_WEBHOOK_URL:"https://qa.example.invalid/alert"
   };
@@ -66,9 +66,9 @@ function fixture(t) {
   };
 }
 
-for (const scheduled of [false,true]) {
-  test("private uploads remain owner-only during "+(scheduled?"scheduled":"release")+" backup", t=>{
-    const f=fixture(t);
+for (const [scheduled, suffix] of [[false,""],[true,""],[false,"/"],[true,"//"]]) {
+  test("private uploads remain owner-only during "+(scheduled?"scheduled":"release")+" backup, suffix "+JSON.stringify(suffix), t=>{
+    const f=fixture(t, suffix);
     const r=f.run(scheduled?["--check-references"]:[]);
     assert.equal(r.status,0,r.stdout+r.stderr);
     const runs=f.calls().filter(c=>c.name==="docker" && c.args.includes("/bin/tar"));
