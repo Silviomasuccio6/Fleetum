@@ -1,3 +1,4 @@
+import { formatContractDateTime } from "./contract-date-time.js";
 import {rentalTermsSchema,rentalTermLabels} from "./contract-rental-terms.js";
 import {contractPdfFonts,CONTRACT_PDF_LAYOUT} from "./contract-pdf-fonts.js";
 import {AppError} from "../../shared/errors/app-error.js";
@@ -185,18 +186,6 @@ const formatDate = (value?: Date | string | null) => {
   const parsed = safeDate(value);
   if (!parsed) return "-";
   return parsed.toLocaleDateString("it-IT",{timeZone:"Europe/Rome"});
-};
-
-const formatDateTime = (value?: Date | string | null) => {
-  const parsed = safeDate(value);
-  if (!parsed) return "-";
-  return parsed.toLocaleString("it-IT", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit"
-  });
 };
 
 const formatMoney = (value?: number | null) => {
@@ -463,7 +452,7 @@ export const buildEnterpriseContractPdf = async (
   for(const line of wrapLines(`Contratto ${asText(input.booking.code)} · ${revision} · ${state}${input.contract.templateVersion?` · Modello v${input.contract.templateVersion}`:""}`,contentWidth,boldFont,9)){
     page.drawText(line,{x:MARGIN_X,y:cursorY,size:9,font:boldFont,color:hexToRgb(primaryHex)});cursorY-=13;
   }
-  if(input.contract.issuedAt){page.drawText(`Emesso il ${formatDateTime(input.contract.issuedAt)}`,{x:MARGIN_X,y:cursorY-2,size:8.5,font:regularFont,color:hexToRgb("#546177")});cursorY-=15;}
+  if(input.contract.issuedAt){page.drawText(`Emesso il ${formatContractDateTime(input.contract.issuedAt)}`,{x:MARGIN_X,y:cursorY-2,size:8.5,font:regularFont,color:hexToRgb("#546177")});cursorY-=15;}
   cursorY-=20;
 
   const createContentPage = (title = "Contratto noleggio - continua") => {
@@ -634,7 +623,7 @@ export const buildEnterpriseContractPdf = async (
     const statement = emailSigning
       ? "Il nome del firmatario e la data di sottoscrizione compaiono solo dopo la conferma del codice ricevuto via email. La registrazione della firma è allegata alla copia firmata."
       : signedAt
-      ? `Firma registrata il ${formatDateTime(signedAt)}.`
+      ? `Firma registrata il ${formatContractDateTime(signedAt)}.`
       : "Spazi per la firma su carta. Se la firma è raccolta tramite Fleetum, la registrazione è allegata al documento dopo la conferma; prima della conferma questo PDF non attesta alcuna firma.";
     const statementLines = wrapLines(statement, contentWidth, regularFont, 9);
     ensureSpace(34+statementLines.length*11+6+126,"Sottoscrizione");
@@ -760,8 +749,8 @@ export const buildEnterpriseContractPdf = async (
       label: "Veicolo",
       value: `${asText(input.booking.vehicle?.brand)} ${asText(input.booking.vehicle?.model)} (${asText(input.booking.vehicle?.plate)})`
     },
-    { label: "Ritiro", value: `${formatDateTime(input.booking.pickupAt)} · ${asText(input.booking.pickupLocation)}` },
-    { label: "Rientro", value: `${formatDateTime(input.booking.returnAt)} · ${asText(input.booking.returnLocation)}` },
+    { label: "Ritiro", value: `${formatContractDateTime(input.booking.pickupAt)} · ${asText(input.booking.pickupLocation)}` },
+    { label: "Rientro", value: `${formatContractDateTime(input.booking.returnAt)} · ${asText(input.booking.returnLocation)}` },
     { label: "Durata stimata", value: rentalDurationText(input.booking.pickupAt, input.booking.returnAt) },
     {
       label: "Km uscita / rientro / percorsi",
@@ -809,7 +798,7 @@ export const buildEnterpriseContractPdf = async (
       {label:"Incassi netti registrati",value:formatMoney(balance.receivedCents/100)},
       {label:"Residuo da incassare",value:balance.outstandingCents===null?"Importo da definire":formatMoney(balance.outstandingCents/100)},
       {label:"Credito del cliente",value:formatMoney(balance.creditCents/100)},
-      {label:"Dati rilevati il",value:formatDateTime(balance.recordedAt)},
+      {label:"Dati rilevati il",value:formatContractDateTime(balance.recordedAt)},
       {label:"Ambito",value:"Solo movimenti registrati per il canone di questa prenotazione, al netto di rimborsi e storni. Cauzione e preautorizzazioni non costituiscono pagamento. I movimenti successivi restano nel registro e non modificano questo documento."}
     ]);
   }else drawCompleteFields("Pagamenti del noleggio",[{label:"Incassi",value:"Registro incassi non incluso in questa copia. Il totale concordato non attesta l’avvenuto pagamento."}]);
