@@ -54,7 +54,17 @@ export const contractSigningPublicRoutes=(service:ContractSigningService=contrac
  });
  const proof=async(req:Request,raw:string)=>{const view=await service.resolve(raw);return getCookieValue(req,signingCookieName(view.id))??"";};
  router.post("/resolve",reading,asyncHandler(async(req,res)=>{const input=z.object({token}).strict().parse(req.body);res.json(await service.resolve(input.token));}));
- router.post("/document",reading,asyncHandler(async(req,res)=>{const input=z.object({token}).strict().parse(req.body);const value=await service.document(input.token,await proof(req,input.token));res.cookie(signingCookieName(value.requestId),value.proof,cookieOptions());pdf(res,value.bytes,value.filename);}));
+ router.post("/document",reading,asyncHandler(async(req,res)=>{
+  const input=z.object({token,signed:z.literal(true).optional()}).strict().parse(req.body);
+  if(input.signed){
+   const value=await service.publicSignedDocument(input.token);
+   pdf(res,value.bytes,value.filename);
+   return;
+  }
+  const value=await service.document(input.token,await proof(req,input.token));
+  res.cookie(signingCookieName(value.requestId),value.proof,cookieOptions());
+  pdf(res,value.bytes,value.filename);
+ }));
  const queue=new EmailQueueService();
  router.post("/otp",codes,asyncHandler(async(req,res)=>{
   const input=z.object({token,documentHash}).strict().parse(req.body);

@@ -1,5 +1,5 @@
 import { animateCookieMagnet } from "../../../../../website/components/cookie-magnet";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import {
   doNotTrackEnabled, observeCookieConsent, readCookieConsent, saveCookieConsent
 } from "../../../infrastructure/privacy/cookie-consent";
@@ -13,7 +13,7 @@ const useBrowserLayoutEffect = typeof window === "undefined" ? useEffect : useLa
 
 const messages = {
   it: {
-    title: "Preferenze cookie Fleetum", heading: "Cookie e statistiche",
+    title: "Preferenze cookie Fleetum", heading: "Cookie e statistiche", preferences: "Preferenze cookie",
     detail: "Gli strumenti necessari consentono l’accesso e proteggono i moduli. Puoi scegliere se aiutarci a misurare l’uso di Fleetum.",
     policy: "Informativa cookie", accept: "Accetta statistiche", reject: "Rifiuta non necessari",
     customize: "Personalizza", close: "Chiudi preferenze", firstClose: "Chiudi e usa solo i necessari",
@@ -24,7 +24,7 @@ const messages = {
     unsaved: "Il browser non ha salvato la preferenza. In questa pagina le statistiche sono disattivate."
   },
   en: {
-    title: "Fleetum cookie preferences", heading: "Cookies and statistics",
+    title: "Fleetum cookie preferences", heading: "Cookies and statistics", preferences: "Cookie preferences",
     detail: "Essential tools enable sign-in and protect forms. You can choose whether to help us measure how Fleetum is used.",
     policy: "Cookie policy", accept: "Accept statistics", reject: "Reject non-essential",
     customize: "Customize", close: "Close preferences", firstClose: "Close and use essential tools only",
@@ -36,7 +36,15 @@ const messages = {
   }
 };
 
-export const CookieConsentBanner = ({ inlineNotice = false }: { inlineNotice?: boolean } = {}) => {
+export type OpenCookiePreferences = (returnTo: HTMLButtonElement | null) => void;
+type CookieConsentProps = {
+  inlineNotice?: boolean;
+  footer?: boolean;
+  profileOpener?: Ref<OpenCookiePreferences>;
+};
+
+export const CookieConsentBanner = ({ inlineNotice = false, footer, profileOpener }: CookieConsentProps = {}) => {
+  const floating = !footer && !profileOpener;
   const { language } = useFleetumLanguage();
   const t = messages[language];
   const [ready, setReady] = useState(false);
@@ -47,6 +55,7 @@ export const CookieConsentBanner = ({ inlineNotice = false }: { inlineNotice?: b
   const [saveFailed, setSaveFailed] = useState(false);
   const panel = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const profileButton = useRef<HTMLButtonElement | null>(null);
   const firstOption = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
@@ -71,7 +80,8 @@ export const CookieConsentBanner = ({ inlineNotice = false }: { inlineNotice?: b
   useBrowserLayoutEffect(() => {
     if (expanded) closeButton.current?.focus({ preventScroll: true });
     else if (restoreFocus.current) {
-      (trigger.current ?? firstOption.current)?.focus({ preventScroll: true });
+      (profileButton.current ?? trigger.current ?? firstOption.current)?.focus({ preventScroll: true });
+      profileButton.current = null;
       restoreFocus.current = false;
     }
   }, [expanded, saved]);
@@ -93,15 +103,20 @@ export const CookieConsentBanner = ({ inlineNotice = false }: { inlineNotice?: b
     setExpanded(true);
   };
 
+  useImperativeHandle(profileOpener, () => (returnTo) => {
+    profileButton.current = returnTo;
+    open();
+  });
+
   const save = useCallback((next: boolean, clickDetail: number) => {
     setSaveFailed(!saveCookieConsent(next));
     restoreFocus.current = true;
-    const animate = clickDetail > 0 && typeof panel.current?.animate === "function" &&
+    const animate = floating && clickDetail > 0 && typeof panel.current?.animate === "function" &&
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Keep the original position during the animation, even after the choice is stored.
     setDeparting(animate ? (inlineNotice && !saved ? "inline" : "floating") : false);
     setExpanded(false);
-  }, [inlineNotice, saved]);
+  }, [floating, inlineNotice, saved]);
 
   const close = useCallback((clickDetail: number) => {
     if (!saved) { save(false, clickDetail); return; }
@@ -125,7 +140,11 @@ export const CookieConsentBanner = ({ inlineNotice = false }: { inlineNotice?: b
   if (!ready) return null;
   return (
     <div data-no-translate lang={language}>
-      {saved && !expanded && (
+      {saved && !expanded && footer && (
+        <button ref={trigger} type="button" className="mx-auto block p-3 text-sm underline"
+          aria-haspopup="dialog" onClick={open}>{t.preferences}</button>
+      )}
+      {saved && !expanded && floating && (
         <button ref={trigger} type="button" className="fleetum-cookie-tab cookie-preferences-trigger" aria-label={t.reopen}
           title={t.reopen} aria-haspopup="dialog" onClick={open}>
           <span className="cookie-pebble" aria-hidden="true"><span className="cookie-biscuit">🍪</span></span>

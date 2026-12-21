@@ -1380,6 +1380,7 @@ const TRANSLATIONS_IT_EN: Record<string, string> = {
   "Vuoi conoscere Fleetum? Raccontaci come gestisci la tua flotta. Ti ricontatteremo per una demo.": "Interested in Fleetum? Tell us how you manage your fleet. We’ll contact you to arrange a demo.",
   "Usiamo nome, cognome, email e password per gestire l’accesso.": "We use your first and last name, email and password to manage access.",
   "Informativa privacy": "Privacy notice",
+  "Preferenze cookie": "Cookie preferences",
   "Accedendo confermi di aver letto l'": "By signing in, you confirm you have read the ",
   "informativa privacy": "privacy notice",
   "Crea account": "Create account",

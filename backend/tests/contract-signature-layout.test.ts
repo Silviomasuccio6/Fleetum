@@ -9,6 +9,56 @@ import {buildSigningEvidencePdf} from '../src/application/services/contract-sign
 import {professionalContractFixture} from './helpers/contract-pdf-fixture.js';
 const row=(method='EMAIL_OTP')=>({id:'synthetic-request',method,bookingCode:'QA-PRO-001',version:7,contractRevision:2,signerName:'Анна Тест',issuerName:'Νοικιάσεις QA',recipient:'signer@example.invalid',documentTitle:'Contratto sintetico',documentSha256:'a'.repeat(64),signedAt:new Date('2030-11-02T10:00:00Z'),evidence:{consent:'Ho letto il documento sintetico e confermo questa prova.',consentVersion:'qa-v1'}} as any);
 const text=async(bytes:Buffer)=>{const parser=new PDFParse({data:bytes});try{return(await parser.getText()).text;}finally{await parser.destroy();}};
+test('OTP proof is visible inside the customer field only on the confirmed copy, even after repagination',async()=>{
+ for(const repetitions of [1,100]){
+  const fixture=professionalContractFixture();
+  fixture.contract.content=fixture.contract.content.repeat(repetitions);
+  const original=await buildEnterpriseContractPdf(fixture,{emailSigning:true}),before=Buffer.from(original);
+  const pages=(await PDFDocument.load(original)).getPageCount();
+  const preview=await text(original);
+  assert.match(preview,/Firma cliente/);
+  assert.doesNotMatch(preview,/Firmato con OTP|Анна Тест|11:00:00/);
+  const request={...row(),status:'SIGNED'};
+  const final=await buildSignedContractPdf(original,request);
+  assert.deepEqual(original,before);
+  const parser=new PDFParse({data:final});
+  try{
+   const result=await parser.getText();
+   const body=result.pages[pages-1].text;
+   assert.match(body,/Firma cliente/);
+   assert.match(body,/Firmato con OTP via email/);
+   assert.match(body,/Анна Тест/);
+   assert.match(body,/02\/11\/2030/);
+   assert.match(body,/11:00:00/);
+   assert.doesNotMatch(result.text,/Da sottoscrivere|Da compilare alla sottoscrizione/);
+   assert.match(result.pages[pages].text,/Registrazione firma/);
+   assert.equal(result.text.match(/Firmato con OTP via email/g)?.length,1);
+  }finally{await parser.destroy();}
+ }
+});
+test('OTP field requires confirmed signing and a valid reserved position',async()=>{
+ const original=await buildEnterpriseContractPdf(professionalContractFixture(),{emailSigning:true});
+ await assert.rejects(buildSignedContractPdf(original,{...row(),status:'PENDING',signedAt:null}),{code:'CONTRACT_NOT_SIGNED'});
+ const pdf=await PDFDocument.load(original);
+ pdf.getPages().at(-1)!.node.delete(PDFName.of('FleetumOtpTop'));
+ await assert.rejects(buildSignedContractPdf(Buffer.from(await pdf.save()),{...row(),status:'SIGNED'}),{code:'CONTRACT_SIGNATURE_FIELD_INVALID'});
+});
+test('very long names stay in the appendix and summer time uses Rome',async()=>{
+ const original=await buildEnterpriseContractPdf(professionalContractFixture(),{emailSigning:true});
+ const request={...row(),status:'SIGNED',signedAt:new Date('2030-07-01T22:04:05Z'),signerName:'N'.repeat(270)+'FINE-NOME'};
+ const final=await buildSignedContractPdf(original,request);
+ const parser=new PDFParse({data:final});
+ try{
+  const {pages}=await parser.getText();
+  const body=pages.find(page=>page.text.includes('Firma cliente'))!.text;
+  assert.match(body,/02\/07\/2030/);
+  assert.match(body,/00:04:05/);
+  assert.match(body,/Nome completo in allegato/);
+  assert.match(body,/Firmato con OTP via email/);
+  assert.doesNotMatch(body,/NNNN/);
+  assert.ok(pages.some(page=>page.text.replace(/\s/g,"").includes(request.signerName)));
+ }finally{await parser.destroy();}
+});
 test('new OTP appendix keeps original pages and uses separate complete section numbering',async()=>{
  const original=await buildEnterpriseContractPdf(professionalContractFixture()),request=row(),before=Buffer.from(original);
  const final=await buildSignedContractPdf(original,request),pdf=await PDFDocument.load(final),originalPdf=await PDFDocument.load(original);

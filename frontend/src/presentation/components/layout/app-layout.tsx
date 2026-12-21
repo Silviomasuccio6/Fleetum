@@ -51,6 +51,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { useDialogFocus } from "../../hooks/use-dialog-focus";
 import { FleetumLanguageSwitcher } from "../i18n/fleetum-language-switcher";
+import { CookieConsentBanner, type OpenCookiePreferences } from "../privacy/cookie-consent-banner";
 
 type NavItem = {
   key: string;
@@ -265,6 +266,7 @@ export const AppLayout = () => {
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const notificationsTrigger = useRef<HTMLButtonElement | null>(null);
   const profileTrigger = useRef<HTMLButtonElement | null>(null);
+  const openCookiePreferences = useRef<OpenCookiePreferences>(null);
   const dismissedStorageKey = useMemo(
     () => (user ? `fermi_dismissed_notifications:${user.tenantId}:${user.id}` : null),
     [user]
@@ -636,6 +638,7 @@ export const AppLayout = () => {
   return (
     <div className="workspace-shell relative min-h-screen g-scroll" data-appearance="refined" data-surfaces="soft" data-sidebar-hidden={sidebarHidden}>
       <a href="#workspace-main" className="workspace-skip-link">Vai al contenuto</a>
+      <CookieConsentBanner profileOpener={openCookiePreferences} />
       <div className="post-login-shell__content relative z-10">
       <div className="saas-topbar post-login-topbar fixed inset-x-0 top-0 z-40 backdrop-blur supports-[backdrop-filter]:bg-card/85">
         <div
@@ -874,6 +877,18 @@ export const AppLayout = () => {
                       }}
                     >
                       Privacy e trattamento dati
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="justify-start"
+                      aria-haspopup="dialog"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        openCookiePreferences.current?.(profileTrigger.current);
+                      }}
+                    >
+                      Preferenze cookie
                     </Button>
                     <Button
                       variant="ghost"

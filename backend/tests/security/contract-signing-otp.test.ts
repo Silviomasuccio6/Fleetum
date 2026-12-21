@@ -113,6 +113,7 @@ describe(legacyOnly?"pre-upgrade contract invitations on synthetic PostgreSQL":"
   const p=await issue();const queued=await prisma.emailQueue.findUniqueOrThrow({where:{id:p.row.inviteQueueId!}});assert.ok(!JSON.stringify(queued).includes(p.token));assert.equal(queued.status,"SENT");
   const stored=await prisma.storedFileObject.findUniqueOrThrow({where:{id:p.row.storedFileObjectId}});assert.equal(stored.visibility,"private");assert.equal(stored.checksumSha256,p.row.documentSha256);
   const actual=await api(p.path+"/contract/pdf");assert.equal(actual.status,200);assert.equal(sha(Buffer.from(await actual.arrayBuffer())),p.row.documentSha256);
+  assert.equal((await pub("document",{token:p.token,signed:true})).status,410);
  });
  test("new invitations reject legacy drafts or missing agreed conditions without queuing email",async()=>{
   const p=await newPractice();await prisma.bookingContract.update({where:{id:p.contract.id},data:{rentalTerms:(await import("@prisma/client")).Prisma.DbNull}});
@@ -187,13 +188,33 @@ describe(legacyOnly?"pre-upgrade contract invitations on synthetic PostgreSQL":"
   assert.equal(await prisma.bookingContractEvent.count({where:{tenantId:ids.a,contractId:p.contract.id,type:"SIGNED_EMAIL_OTP"}}),1);assert.equal(await prisma.emailQueue.count({where:{tenantId:ids.a,type:"CONTRACT_SIGNING_COPY",meta:{path:["requestId"],equals:p.row.id}}}),1);
   assert.equal((await pub("confirm",confirmation(p,code),p.cookie)).status,409);
   await processIds([row.copyQueueId!]);const copy=mail.at(-1)!;assert.equal(copy.attachments?.length,2);assert.equal(sha(copy.attachments![0].content),row.signedDocumentSha256);assert.equal(copy.attachments![1].content.subarray(0,5).toString(),"%PDF-");
-  if(process.env.SIGNING_PDF_EVIDENCE_DIR){await writeFile(process.env.SIGNING_PDF_EVIDENCE_DIR+"/contract-original.pdf",copy.attachments![0].content);await writeFile(process.env.SIGNING_PDF_EVIDENCE_DIR+"/signature-receipt.pdf",copy.attachments![1].content);}
+  const {PDFParse}=await import("pdf-parse");
+  const signedCopy=new PDFParse({data:Buffer.from(copy.attachments![0].content)});
+  try{
+   const {pages}=await signedCopy.getText();
+   const field=pages.find(page=>page.text.includes("Firma cliente"));
+   assert.ok(field?.text.includes("Firmato con OTP via email"));
+   assert.ok(field.text.includes(row.signerName));
+   assert.ok(pages.some(page=>page.num>field.num&&page.text.includes("Registrazione firma")));
+  }finally{await signedCopy.destroy();}
+  if(process.env.SIGNING_PDF_EVIDENCE_DIR){
+   const folder=process.env.SIGNING_PDF_EVIDENCE_DIR;
+   await writeFile(folder+"/contract-before-otp.pdf",p.bytes);
+   await writeFile(folder+"/contract-original.pdf",copy.attachments![0].content);
+   await writeFile(folder+"/signature-receipt.pdf",copy.attachments![1].content);
+  }
   await assert.rejects(prisma.contractSigningRequest.update({where:{id:row.id},data:{signerName:"Changed after signing"}}));
   const email=await fetch(base+p.path+"/contract/email",{method:"POST",headers:{Authorization:`Bearer ${tokens.admin}`,"Content-Type":"application/json","X-Fleetum-Site":"all","X-Idempotency-Key":crypto.randomUUID()},body:JSON.stringify({to:"signer@example.invalid"})});assert.equal(email.status,201,await email.clone().text());
   assert.equal((await prisma.bookingContract.findUniqueOrThrow({where:{id:p.contract.id}})).status,"SIGNED","Legacy email finalization must preserve the signature");
   const send=emailSender.send;emailSender.send=async()=>{throw new Error("Synthetic transport failure");};
   try{const failed=await fetch(base+p.path+"/contract/email",{method:"POST",headers:{Authorization:`Bearer ${tokens.admin}`,"Content-Type":"application/json","X-Fleetum-Site":"all","X-Idempotency-Key":crypto.randomUUID()},body:JSON.stringify({to:"signer@example.invalid"})});assert.equal(failed.status,201);const queued=await prisma.emailQueue.findFirstOrThrow({where:{tenantId:ids.a,type:"BOOKING_CONTRACT",status:"PENDING"},orderBy:{createdAt:"desc"}});for(let n=1;n<=5;n++)await queue.processPending(new Date(Date.now()+n*3600000),{ids:[queued.id]});assert.equal((await prisma.bookingContract.findUniqueOrThrow({where:{id:p.contract.id}})).status,"SIGNED","Terminal email failure must preserve the signature");}finally{emailSender.send=send;}
   const again=await pub("document",{token:p.token},p.cookie);assert.equal(sha(Buffer.from(await again.arrayBuffer())),row.documentSha256);
+  const signedDownload=await pub("document",{token:p.token,signed:true});
+  assert.equal(signedDownload.status,200);
+  assert.equal(signedDownload.headers.has("set-cookie"),false);
+  assert.equal(sha(Buffer.from(await signedDownload.arrayBuffer())),row.signedDocumentSha256);
+  const dashboardCopy=await api(p.path+"/contract/pdf");
+  assert.equal(sha(Buffer.from(await dashboardCopy.arrayBuffer())),row.signedDocumentSha256);
  });
  test("revocation makes the public link unusable and stops a queued invitation",async()=>{
   const practice=await newPractice();await convertPractice(practice);const response=await fetch(base+practice.path+"/contract/signing",{method:"POST",headers:{Authorization:`Bearer ${tokens.admin}`,"Content-Type":"application/json","X-Fleetum-Site":"all","X-Idempotency-Key":crypto.randomUUID()},body:"{}"});assert.equal(response.status,202);
