@@ -1,3 +1,5 @@
+import { formatContractDateTime } from "./contract-date-time.js";
+
 type BookingTemplateContext = {
   booking: {
     code: string;
@@ -48,19 +50,6 @@ type BookingTemplateContext = {
   };
 };
 
-const formatDateTime = (value?: Date | string | null) => {
-  if (!value) return "-";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "-";
-  return date.toLocaleString("it-IT", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit"
-  });
-};
-
 const formatMoney = (value?: number | null) => {
   if (typeof value !== "number" || Number.isNaN(value)) return "-";
   return `${new Intl.NumberFormat("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)} EUR`;
@@ -78,8 +67,8 @@ export const buildContractTemplateMap = (context: BookingTemplateContext) => {
   const customerType = normalize(context.customer.type) || "PERSONA_FISICA";
   return {
     "booking.code": context.booking.code,
-    "booking.pickupAt": formatDateTime(context.booking.pickupAt),
-    "booking.returnAt": formatDateTime(context.booking.returnAt),
+    "booking.pickupAt": formatContractDateTime(context.booking.pickupAt),
+    "booking.returnAt": formatContractDateTime(context.booking.returnAt),
     "booking.pickupLocation": normalize(context.booking.pickupLocation) || "-",
     "booking.returnLocation": normalize(context.booking.returnLocation) || "-",
     "booking.pickupKm": formatNumber(context.booking.pickupKm, " km"),
