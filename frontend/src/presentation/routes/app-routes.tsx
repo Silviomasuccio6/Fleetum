@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
 import { syncWorkspaceAppearance } from "../../infrastructure/theme/workspace-appearance";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { AppLayout } from "../components/layout/app-layout";
 import { PageLoader } from "../components/ui/page-loader";
 import { AcceptInvitePage } from "../pages/auth/accept-invite-page";
@@ -76,51 +76,54 @@ export const AppRoutes = () => {
   return (
   <>
     <GlobalTextTranslator />
-    <CookieConsentBanner inlineNotice={/^\/firma-contratto\/?$/i.test(pathname)} />
     <RouteErrorBoundary>
       <Routes>
-      <Route path="/firma-contratto" element={withPageLoader(<ContractSigningPage />)} />
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/signup" element={<SignupPage />} />
-      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-      <Route path="/reset-password" element={<ResetPasswordPage />} />
-      <Route path="/accept-invite" element={<AcceptInvitePage />} />
-      <Route path="/auth/social-callback" element={<SocialAuthCallbackPage />} />
+      <Route element={<><CookieConsentBanner inlineNotice={/^\/firma-contratto\/?$/i.test(pathname)} /><Outlet /></>}>
+        <Route path="/firma-contratto" element={withPageLoader(<ContractSigningPage />)} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/signup" element={<SignupPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/accept-invite" element={<AcceptInvitePage />} />
+        <Route path="/auth/social-callback" element={<SocialAuthCallbackPage />} />
+      </Route>
       {publicPrerenderRoutes.map((path) => (
         <Route key={path} path={path} element={<ContinueOnPublicSite />} />
       ))}
-      <Route
-        path="/activate"
-        element={
-          <ProtectedRoute>
-            {withPageLoader(<BillingActivationPage />)}
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/upgrade"
-        element={
-          <ProtectedRoute>
-            {withPageLoader(<BillingSelfServicePage />)}
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/billing/recovery"
-        element={
-          <ProtectedRoute>
-            {withPageLoader(<BillingRecoveryPage />)}
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/onboarding/azienda"
-        element={
-          <ProtectedRoute>
-            {withPageLoader(<CompanyOnboardingPage />)}
-          </ProtectedRoute>
-        }
-      />
+      <Route element={<><Outlet /><CookieConsentBanner footer /></>}>
+        <Route
+          path="/activate"
+          element={
+            <ProtectedRoute>
+              {withPageLoader(<BillingActivationPage />)}
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/upgrade"
+          element={
+            <ProtectedRoute>
+              {withPageLoader(<BillingSelfServicePage />)}
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/billing/recovery"
+          element={
+            <ProtectedRoute>
+              {withPageLoader(<BillingRecoveryPage />)}
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/onboarding/azienda"
+          element={
+            <ProtectedRoute>
+              {withPageLoader(<CompanyOnboardingPage />)}
+            </ProtectedRoute>
+          }
+        />
+      </Route>
       <Route
         element={
           <ProtectedRoute>

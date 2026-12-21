@@ -9,6 +9,16 @@ test.describe("Fleetum critical flow: tenant login", () => {
     await loginAs(page);
     await expect(page).toHaveURL(/dashboard|booking|anagrafiche|statistiche/);
     await expect(page.getByText(/dashboard|booking|noleggi|veicoli/i).first()).toBeVisible();
+    const profile = page.getByRole("button", { name: "Apri menu profilo" });
+    await profile.click();
+    await expect(page.locator(".fleetum-cookie-tab")).toHaveCount(0);
+    await page.getByRole("button", { name: "Preferenze cookie", exact: true }).click();
+    const preferences = page.getByRole("dialog", { name: "Preferenze cookie Fleetum" });
+    await expect(preferences).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(preferences).toBeHidden();
+    await expect(profile).toBeFocused();
+    await expect(page.locator(".fleetum-cookie-tab")).toHaveCount(0);
   });
 
   test("tenant API session exposes authenticated profile", async () => {
