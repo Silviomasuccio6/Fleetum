@@ -333,7 +333,10 @@ describe(legacyOnly?"pre-upgrade contract invitations on synthetic PostgreSQL":"
    const result=await converted.json() as any;assert.equal(result.balance.outstandingCents,scenario.due);
    assert.equal(await prisma.rentalCollectionEntry.count({where:{bookingId:p.booking.id}}),scenario.receipt?1:0);
    const response=await api(p.path+"/contract/pdf");assert.equal(response.status,200);
-   const parser=new PDFParse({data:Buffer.from(await response.arrayBuffer())});try{const text=(await parser.getText()).text;assert.match(text,/Revisione 1/);assert.match(text,/Da sottoscrivere/);assert.match(text,/INCASSI NETTI REGISTRATI/);assert.ok(text.includes((scenario.receipt/100).toFixed(2).replace('.',',')));assert.ok(text.includes((scenario.due/100).toFixed(2).replace('.',',')));}finally{await parser.destroy();}
+   const parser=new PDFParse({data:Buffer.from(await response.arrayBuffer())});try{const text=(await parser.getText()).text;assert.match(text,/Revisione 1/);assert.match(text,/Da sottoscrivere/);const amount=(cents:number)=>(cents/100).toFixed(2).replace('.',',')+" EUR";
+    const normalized=text.replace(/\s+/g," ").toLowerCase();
+    assert.ok(normalized.includes("incassi netti registrati "+amount(scenario.receipt).toLowerCase()));
+    assert.ok(normalized.includes("residuo da incassare "+amount(scenario.due).toLowerCase()));}finally{await parser.destroy();}
    assert.equal((await(await api(p.path+"/contract/conversion")).json() as any).balance.state,scenario.state);
   }
  });

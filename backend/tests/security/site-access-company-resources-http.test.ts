@@ -96,6 +96,25 @@ describe("E02 company resources and shared operational catalogs",()=>{
     const profile=await json("manager","/tenant/profile",{method:"PATCH",body:companyProfile});assert.equal(profile.profile.legalName,companyProfile.legalName);assert.equal(profile.profile.country,"US");
     const template=await json("manager","/contract-templates/default",{method:"PATCH",body:{content:"Synthetic updated terms {{customerName}}"}});assert.match(template.content,/Synthetic updated terms/);
   });
+  it("saves a single company terms revision across concurrent writes and isolates other sites and tenants",async()=>{
+    const {syntheticTerms}=await import("../helpers/contract-rental-terms.js");
+    const {primaryDriverId,additionalDriverIds,...terms}=syntheticTerms;
+    const change=(marker:string)=>({method:"PATCH",body:{...companyProfile,rentalDefaultsChange:{revision:0,terms:{...terms,paymentTerms:marker}}}});
+    assert.equal((await call("rome","/tenant/profile",change("Branch edit"))).status,403);
+    const markers=["QA deposit A","QA deposit B"];
+    const results=await Promise.all(markers.map(marker=>call("manager","/tenant/profile",change(marker))));
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+    const expected=markers[results.findIndex(r=>r.status===200)];
+    const stored=await prisma.tenantLegalSettings.findUniqueOrThrow({where:{tenantId:ids.a}});
+    assert.equal(stored.rentalDefaultsRevision,1);
+    assert.deepEqual(stored.rentalDefaults,{...terms,paymentTerms:expected});
+    assert.ok(JSON.stringify(await json("manager","/tenant/profile")).includes(expected));
+    absent(await json("foreign","/tenant/profile"),...markers);
+    const invalid=change("Forbidden changes");
+    Object.assign(invalid.body.rentalDefaultsChange,{revision:1,terms:{...terms,primaryDriverId}});
+    assert.ok([400,422].includes((await call("manager","/tenant/profile",invalid)).status));
+    assert.equal((await prisma.tenantLegalSettings.findUniqueOrThrow({where:{tenantId:ids.a}})).rentalDefaultsRevision,1);
+  });
   it("preserves authorized company uploads and shared logo downloads",async()=>{
     for(const path of["/tenant/branding/logo","/contract-templates/default/logo","/tenant/onboarding/company-verification-document"]){const form=new FormData();form.set("file",new Blob([new Uint8Array(png)],{type:"image/png"}),"synthetic.png");const response=await fetch(base+path,{method:"POST",headers:{Authorization:`Bearer ${tokens.manager}`},body:form});assert.equal(response.status,201,await response.text());}
     const logo=await call("rome","/contract-templates/default/logo/file");assert.equal(logo.status,200);assert.equal(logo.headers.get("cache-control"),"private, no-store");assert.match(logo.headers.get("content-type")!,/^image\/png/);

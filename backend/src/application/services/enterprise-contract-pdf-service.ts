@@ -294,20 +294,50 @@ const compactJoin = (...values: Array<string | null | undefined>) =>
     .join(" · ");
 
 export const EMAIL_CONTRACT_LAYOUT = CONTRACT_PDF_LAYOUT + " / email OTP";
+export const IN_PERSON_CONTRACT_LAYOUT = CONTRACT_PDF_LAYOUT + " / in person";
+const inPersonTop = PDFName.of("FleetumInPersonTop");
 const otpTop = PDFName.of("FleetumOtpTop");
 const clientX = MARGIN_X + 225;
 const operatorX = MARGIN_X + 390;
 const signatureHeight = 110;
 
 /** Fill only the reserved space on a copy of the exact document shown to the signer. */
-export async function fillCustomerOtpField(pdf: PDFDocument, signerName: string, signedAt: Date) {
+function customerField(pdf: PDFDocument, marker: PDFName) {
   const page = pdf.getPages().at(-1);
-  const position = page?.node.get(otpTop);
+  const position = page?.node.get(marker);
   const top = position instanceof PDFNumber ? position.asNumber() : NaN;
   if (!page || !Number.isFinite(top) || top < MARGIN_BOTTOM + signatureHeight ||
-      top > page.getHeight() - 32 || page.getWidth() !== PAGE_W || !signerName.trim()) {
+      top > page.getHeight() - 32 || page.getWidth() !== PAGE_W || page.getHeight() !== PAGE_H) {
     throw new AppError("Riquadro della firma cliente non disponibile.", 409, "CONTRACT_SIGNATURE_FIELD_INVALID");
   }
+  return { page, top };
+}
+
+const confirmationTime = (signedAt: Date) => new Intl.DateTimeFormat("it-IT", {
+  day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Rome",
+  hour: "2-digit", minute: "2-digit", second: "2-digit"
+}).format(signedAt);
+
+export async function fillCustomerInPersonField(pdf: PDFDocument, png: Buffer, signedAt: Date) {
+  const { page, top } = customerField(pdf, inPersonTop);
+  const { regular, bold } = await contractPdfFonts(pdf);
+  const image = await pdf.embedPng(png);
+  const size = image.scaleToFit(132, 43);
+  page.drawImage(image, {
+    x: clientX + (132 - size.width) / 2, y: top - 75 + (43 - size.height) / 2, ...size
+  });
+  page.drawText(confirmationTime(signedAt), {
+    x: MARGIN_X + 16, y: top - 53, font: regular, size: 10, color: hexToRgb("#1f3763")
+  });
+  page.drawText("Firmato in presenza", {
+    x: clientX, y: top - 92, font: bold, size: 8.5, color: hexToRgb("#116654")
+  });
+  page.node.delete(inPersonTop);
+}
+
+export async function fillCustomerOtpField(pdf: PDFDocument, signerName: string, signedAt: Date) {
+  const { page, top } = customerField(pdf, otpTop);
+  if (!signerName.trim()) throw new AppError("Firmatario mancante.", 409, "CONTRACT_SIGNATURE_FIELD_INVALID");
   const { regular, bold, validate } = await contractPdfFonts(pdf);
   validate(signerName);
   const ink = hexToRgb("#1f3763");
@@ -322,10 +352,7 @@ export async function fillCustomerOtpField(pdf: PDFDocument, signerName: string,
   }
   // Never clip an identity or let it run into the operator's field.
   if (lines.length > 3) lines = ["Nome completo in allegato"];
-  const localTime = new Intl.DateTimeFormat("it-IT", {
-    day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Rome",
-    hour: "2-digit", minute: "2-digit", second: "2-digit"
-  }).format(signedAt);
+  const localTime = confirmationTime(signedAt);
   page.drawText(localTime, { x: MARGIN_X + 16, y: top - 53, font: regular, size: 10, color: ink });
   lines.forEach((line, index) => {
     page.drawText(line, { x: clientX, y: top - 53 - 11 * index, font: bold, size, color: ink });
@@ -338,8 +365,11 @@ export async function fillCustomerOtpField(pdf: PDFDocument, signerName: string,
 }
 
 export const buildEnterpriseContractPdf = async (
-  input: EnterpriseContractPdfInput, { emailSigning = false }: { emailSigning?: boolean } = {}
+  input: EnterpriseContractPdfInput,
+  { emailSigning = false, inPersonSigning = false }: { emailSigning?: boolean; inPersonSigning?: boolean } = {}
 ): Promise<Buffer> => {
+  if (emailSigning && inPersonSigning) throw new AppError("Scegli una sola modalità di firma.", 409, "CONTRACT_SIGNATURE_FIELD_INVALID");
+  const digitalField = emailSigning || inPersonSigning;
   const requestedPrimary=sanitizeHex(input.branding?.brandPrimary,"#1f3763");
   const linear=(value:number)=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4;
   const components=[1,3,5].map(offset=>linear(parseInt(requestedPrimary.slice(offset,offset+2),16)/255));
@@ -350,7 +380,7 @@ export const buildEnterpriseContractPdf = async (
   const pdfDoc = await PDFDocument.create();
   const {regular:regularFont,bold:boldFont,validate}=await contractPdfFonts(pdfDoc);
   validate(input);
-  pdfDoc.setSubject(emailSigning ? EMAIL_CONTRACT_LAYOUT : CONTRACT_PDF_LAYOUT);
+  pdfDoc.setSubject(emailSigning ? EMAIL_CONTRACT_LAYOUT : inPersonSigning ? IN_PERSON_CONTRACT_LAYOUT : CONTRACT_PDF_LAYOUT);
 
   const companyName = asText(input.branding?.companyName, "Locatore da compilare");
   const companyAddress = asText(input.branding?.companyAddress, "Indirizzo da compilare");
@@ -379,7 +409,7 @@ export const buildEnterpriseContractPdf = async (
   const companyLogo = await maybeEmbedStoredImage(pdfDoc, input.branding?.logoFilePath);
   const signedAt = input.contract.signedAt ?? input.booking.contractSignedAt;
   const issued = Boolean(input.contract.issuedAt || signedAt);
-  const state = signedAt ? "Firma registrata" : issued ? (emailSigning ? "Firma via OTP" : "Da sottoscrivere") : "BOZZA - NON EMESSO";
+  const state = signedAt ? "Firma registrata" : issued ? (emailSigning ? "Firma via OTP" : inPersonSigning ? "Firma in presenza" : "Da sottoscrivere") : "BOZZA - NON EMESSO";
   const revision = "Revisione " + ((input.contract.documentRevision ?? 0) + 1);
   const code = asText(input.booking.code);
   const taxId = /^\d+$/.test(companyVat) ? "P.IVA " + companyVat : companyVat;
@@ -620,6 +650,8 @@ export const buildEnterpriseContractPdf = async (
   ];
   const statement = emailSigning
     ? "Il nome del firmatario e la data di sottoscrizione compaiono solo dopo la conferma del codice ricevuto via email. La registrazione della firma è allegata alla copia firmata."
+    : inPersonSigning
+    ? "Dopo la conferma la copia firmata riporta la firma tracciata dal cliente e la data di sottoscrizione. La registrazione della firma è allegata alla copia."
     : signedAt
     ? "Firma registrata il " + formatContractDateTime(signedAt) + "."
     : "Spazi per la firma su carta. Se la firma è raccolta tramite Fleetum, la registrazione è allegata al documento dopo la conferma. Prima della conferma questo PDF non attesta alcuna firma.";
@@ -643,13 +675,13 @@ export const buildEnterpriseContractPdf = async (
     });
     rule(clientX - 16, top, clientX - 16, top - signatureHeight);
     rule(operatorX - 16, top, operatorX - 16, top - signatureHeight);
-    text(emailSigning ? "Data e ora della firma (Italia)" : "Luogo e data", dateX, top - 22, 9.5, boldFont, primary);
+    text(digitalField ? "Data e ora della firma (Italia)" : "Luogo e data", dateX, top - 22, 9.5, boldFont, primary);
     text("Firma cliente", clientX, top - 22, 9.5, boldFont, primary);
     text("Firma operatore", operatorX, top - 22, 9.5, boldFont, primary);
     rule(operatorX, top - 87, right - 14, top - 87, muted);
-    if (emailSigning) {
+    if (digitalField) {
       // The confirmation service fills this reserved rectangle on the frozen PDF.
-      page.node.set(otpTop, PDFNumber.of(top));
+      page.node.set(emailSigning ? otpTop : inPersonTop, PDFNumber.of(top));
     } else {
       if (signedAt) text(formatDate(signedAt), dateX, top - 55, 10);
       rule(dateX, top - 87, clientX - 30, top - 87, muted);

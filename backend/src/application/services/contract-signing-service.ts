@@ -82,7 +82,7 @@ export class ContractSigningService {
   if(previous){if(!replayHashes.includes(previous.requestHash)||previous.contractId!==source.contract.id)throw new AppError("Richiesta già utilizzata con dati differenti",409,"IDEMPOTENCY_CONFLICT");return{...await this.summary(prisma,previous),duplicate:true};}
   assertContractIssued(source.contract);
   assertSigningReady(source);
-  const bytes=await buildEnterpriseContractPdf(source.input,{emailSigning:method==="EMAIL_OTP"});
+  const bytes=await buildEnterpriseContractPdf(source.input,{emailSigning:method==="EMAIL_OTP",inPersonSigning:method==="IN_PERSON"});
   if(bytes.length>3*1024*1024)throw new AppError("Il documento è troppo grande per la firma online",413,"CONTRACT_SIGNING_DOCUMENT_TOO_LARGE");
   const id=crypto.randomUUID(),token=crypt.token(),documentSha256=signingHash(bytes),expiresAt=new Date(Date.now()+48*3600000);
   try{

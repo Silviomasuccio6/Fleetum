@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import sharp from 'sharp';
-import {PDFDocument,PDFRawStream,PDFName,PDFArray} from 'pdf-lib';
+import {PDFDocument,PDFRawStream,PDFName,PDFArray,PDFDict} from 'pdf-lib';
 import {PDFParse} from 'pdf-parse';
 import {buildEnterpriseContractPdf} from '../src/application/services/enterprise-contract-pdf-service.js';
 import {buildSignedContractPdf} from '../src/application/services/contract-signed-pdf.js';
@@ -89,4 +89,31 @@ test('receipt wraps very long unbroken names and includes the final character',a
 test('historical frozen originals keep their established appendix path',async()=>{
  const original=await PDFDocument.create();original.addPage();const request=row();request.signerName='Anna Test';request.issuerName='Autonoleggio sintetico';
  const final=await buildSignedContractPdf(Buffer.from(await original.save()),request);assert.equal(request.evidence.pdfLayoutVersion,undefined);assert.equal((await PDFDocument.load(final)).getPageCount(),2);
+});
+test('in-person drawing is in the reserved customer box on the confirmed copy and the original stays intact',async()=>{
+ const original=await buildEnterpriseContractPdf(professionalContractFixture(),{inPersonSigning:true});
+ const before=Buffer.from(original);
+ const request={...row('IN_PERSON'),status:'SIGNED'};
+ const png=await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="180"><path d="M25 94 Q96 30 170 100 T330 96" fill="none" stroke="black" stroke-width="5"/></svg>')).png().toBuffer();
+ const data='data:image/png;base64,'+png.toString('base64');
+ const final=await buildSignedContractPdf(original,request,data);
+ assert.deepEqual(original,before);
+ const source=await PDFDocument.load(original);
+ const pageIndex=source.getPageCount()-1;
+ const confirmed=await PDFDocument.load(final);
+ const originalPage=source.getPage(pageIndex),signedPage=confirmed.getPage(pageIndex);
+ const marker=PDFName.of("FleetumInPersonTop");
+ assert.ok(originalPage.node.has(marker));
+ assert.ok(!signedPage.node.has(marker));
+ const images=(page:typeof signedPage)=>page.node.Resources()?.lookupMaybe(PDFName.of('XObject'),PDFDict)?.entries().length??0;
+ assert.equal(images(signedPage),images(originalPage)+1);
+ const body=await text(final);
+ assert.match(body,/Firmato in presenza/);
+ assert.doesNotMatch(body,/Da sottoscrivere|Firmato con OTP/);
+ assert.doesNotMatch(await text(original),/Firmato in presenza/);
+ await assert.rejects(buildSignedContractPdf(original,{...request,status:'PENDING'},data),{code:'CONTRACT_NOT_SIGNED'});
+ await assert.rejects(buildSignedContractPdf(original,{...request,method:'EMAIL_OTP'},data),{code:'CONTRACT_NOT_SIGNED'});
+ await assert.rejects(buildSignedContractPdf(original,request),{code:'CONTRACT_SIGNATURE_INVALID'});
+ originalPage.node.delete(marker);
+ await assert.rejects(buildSignedContractPdf(Buffer.from(await source.save()),request,data),{code:'CONTRACT_SIGNATURE_FIELD_INVALID'});
 });
