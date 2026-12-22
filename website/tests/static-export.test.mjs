@@ -365,7 +365,7 @@ test("both first-layer notices link to the current edition with practical retent
   const page = await readFile(routeHtml("privacy"), "utf8");
   const cookie = await readFile(routeHtml("cookie"), "utf8");
   for (const html of [page, cookie]) {
-    assert.match(html, html === page ? /Versione 2026-12-19/ : /Versione 2026-12-18/);
+    assert.match(html, html === page ? /Versione 2026-12-19/ : /Versione 2026-12-22/);
     assert.match(html, /mailto:info@fleetum.it/);
     assert.match(html, /Silvio Masuccio/);
   }
@@ -382,6 +382,11 @@ test("both first-layer notices link to the current edition with practical retent
   assert.match(page, /riesame dopo 180 giorni/);
   assert.match(page, /non attiva un abbonamento/);
   assert.match(page, /rim[a-z]+ recuperabili per altri 30 giorni/);
+  assert.match(cookie, /invito/);
+  assert.doesNotMatch(cookie, /registrarti anche/);
+  assert.match(cookie, /linguetta con il biscotto/);
+  assert.match(cookie, /menu del profilo/);
+  assert.match(cookie, /Preferenze cookie/);
   assert.match(cookie, /non prolunga questo periodo/);
   assert.match(cookie, /180 giorni/);
   assert.match(cookie, /90 giorni/);
