@@ -416,6 +416,9 @@ model TenantLegalSettings {
   contractFooterText   String?
   /// @pii
   defaultContractTerms String?
+  /// @pii
+  rentalDefaults       Json?
+  rentalDefaultsRevision Int @default(0)
   privacyNoticeVersion String?
   termsVersion         String?
   dpaVersion           String?

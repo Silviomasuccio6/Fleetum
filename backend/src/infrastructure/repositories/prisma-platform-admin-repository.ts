@@ -71,7 +71,20 @@ export class PrismaPlatformAdminRepository implements PlatformAdminRepository {
         updatedAt: true,
         tenantProfile: true,
         tenantBranding: true,
-        tenantLegalSettings: true
+        // Keep the existing Platform payload. Rental defaults belong to the operator's workspace.
+        tenantLegalSettings: {
+          select: {
+            id: true,
+            tenantId: true,
+            contractFooterText: true,
+            defaultContractTerms: true,
+            privacyNoticeVersion: true,
+            termsVersion: true,
+            dpaVersion: true,
+            createdAt: true,
+            updatedAt: true
+          }
+        }
       }
     });
   }

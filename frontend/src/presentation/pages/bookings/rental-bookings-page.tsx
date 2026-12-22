@@ -606,6 +606,7 @@ export const RentalBookingsPage = () => {
   const pricingRulesRequestRef = useRef(0);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [templateSaving, setTemplateSaving] = useState(false);
+  const [corsaDraft, setCorsaDraft] = useState("");
   const [templateEditor, setTemplateEditor] = useState<TemplateFormState>(() => defaultTemplateEditor());
   const [templatePreview, setTemplatePreview] = useState<{ content: string; emailSubject: string; emailBody: string } | null>(null);
   const [templateLogoPreviewUrl, setTemplateLogoPreviewUrl] = useState<string | null>(null);
@@ -1964,6 +1965,7 @@ export const RentalBookingsPage = () => {
         setTemplateLogoFileName("");
       }
       if(sequence!==templateRequestVersion.current)return;setTemplateLoaded(true);
+      setCorsaDraft(template.corsaDraft ?? "");
       setTemplateEditor({
         name: template.name,
         content: template.content,
@@ -2393,7 +2395,7 @@ export const RentalBookingsPage = () => {
                   <BookingInvoiceSection key={`invoice-${selectedBooking.id}`} bookingId={selectedBooking.id} bookingCode={selectedBooking.code} canRead={permissions.includes("vehicles:read") || permissions.includes("*")} />
                   <BookingDetailSection title="Contratto" description="Preparazione, documento, firma e invio." icon={<FileText />}>
                     {contract?<ContractIssuancePanel key={`issue-${selectedBooking.id}-${contractWorkflowRevision}`} bookingId={selectedBooking.id} canManage={canManageBookings} canAgreePrice={permissions.includes("rental-payments:charge")||permissions.includes("*")} hasUnsavedChanges={contractHasUnsavedChanges()} onIssued={()=>setCargosPromptBookingId(selectedBooking.id)} onChanged={kind=>{setContractWorkflowRevision(v=>v+1);if(kind==="issuance"){void loadContract(selectedBooking.id);setRefreshKey(v=>v+1);}else void loadSelectedBooking(selectedBooking.id);}}/>:null}
-                    {contract?<ContractRentalDetailsPanel key={`terms-${selectedBooking.id}-${contract.documentRevision??0}`} bookingId={selectedBooking.id} canManage={canManageBookings} onDirtyChange={dirty=>setTermsDirty({id:selectedBooking.id,dirty})} freeze={signingFreeze?.id===selectedBooking.id?signingFreeze.locked:true} onSaved={()=>setContractWorkflowRevision(v=>v+1)}/>:null}
+                    {contract?<ContractRentalDetailsPanel bookingCode={selectedBooking.code} plate={selectedBooking.vehicle.plate} vehicleLabel={`${selectedBooking.vehicle.brand} ${selectedBooking.vehicle.model}`} key={`terms-${selectedBooking.id}-${contract.documentRevision??0}`} bookingId={selectedBooking.id} canManage={canManageBookings} onDirtyChange={dirty=>setTermsDirty({id:selectedBooking.id,dirty})} freeze={signingFreeze?.id===selectedBooking.id?signingFreeze.locked:true} onSaved={()=>setContractWorkflowRevision(v=>v+1)}/>:null}
                     {contract?<ContractSigningPanel key={`${selectedBooking.id}-${contractWorkflowRevision}`} bookingId={selectedBooking.id} canManage={canManageBookings} hasUnsavedChanges={contractHasUnsavedChanges()} onRevision={()=>{setContractWorkflowRevision(v=>v+1);void loadContract(selectedBooking.id);setRefreshKey(v=>v+1);}} onFreeze={locked=>setSigningFreeze({id:selectedBooking.id,locked})} onSigned={()=>{void loadContract(selectedBooking.id);setRefreshKey(v=>v+1);}}/>:null}
                     {/* Workflow readiness remains distinct from the document's status. */}
                     <div className="space-y-2 rounded-lg border p-3">
@@ -3533,7 +3535,7 @@ export const RentalBookingsPage = () => {
       {cargosPromptBookingId&&!saving?<ContractCargosDialog bookingId={cargosPromptBookingId} onClose={()=>setCargosPromptBookingId(null)} onUpdated={()=>setRefreshKey(value=>value+1)}/>:null}
       {templateModalOpen?<CommerceDrawer title="Modello contratto aziendale" description="Intestazione, clausole ed email del documento." onClose={requestCloseTemplate} motionRef={templateMotion} busy={templateSaving||templateLogoUploading} level={105} footer={<><Button variant="outline" disabled={templateSaving||templateLogoUploading} onClick={requestCloseTemplate}>Chiudi</Button><Button variant="outline" onClick={()=>void runPreviewTemplate()} disabled={templateLoading||!templateLoaded||!selectedBooking||templateSaving||templateLogoUploading}>Anteprima compilata</Button><Button onClick={()=>void runSaveTemplate()} disabled={templateLoading||!templateLoaded||templateSaving||templateLogoUploading}>{templateSaving?'Salvataggio...':'Salva template'}</Button></>}>
        {error?<CommerceNotice>{error}</CommerceNotice>:null}{templateLoading?<p role="status">Caricamento modello...</p>:null}{!templateLoading&&!templateLoaded?<Button variant="outline" onClick={()=>void openTemplateModal()}>Riprova caricamento modello</Button>:null}
-       <ContractTemplateEditor value={templateEditor} onChange={patch=>{setTemplateEditor(current=>({...current,...patch}));setTemplateDirty(true)}} busy={templateLoading||!templateLoaded||templateSaving||templateLogoUploading} logoUrl={templateLogoPreviewUrl} logoName={templateLogoFileName} onUpload={file=>void uploadTemplateLogo(file)} onRemove={()=>void removeTemplateLogo()} preview={templatePreview}/>
+       <ContractTemplateEditor corsaDraft={templateLoaded ? corsaDraft : undefined} value={templateEditor} onChange={patch=>{setTemplatePreview(null);setTemplateEditor(current=>({...current,...patch}));setTemplateDirty(true)}} busy={templateLoading||!templateLoaded||templateSaving||templateLogoUploading} logoUrl={templateLogoPreviewUrl} logoName={templateLogoFileName} onUpload={file=>void uploadTemplateLogo(file)} onRemove={()=>void removeTemplateLogo()} preview={templatePreview}/>
       </CommerceDrawer>:null}
       {templateDiscardOpen?<CommerceDrawer compact level={135} title="Modifiche non salvate" onClose={()=>setTemplateDiscardOpen(false)} footer={<><Button variant="outline" onClick={()=>setTemplateDiscardOpen(false)}>Continua modifica</Button><Button onClick={closeTemplateNow}>Esci senza salvare</Button></>}><p>Le modifiche al testo del modello non sono state salvate. Il logo eventualmente caricato resta salvato.</p></CommerceDrawer>:null}
     </section>

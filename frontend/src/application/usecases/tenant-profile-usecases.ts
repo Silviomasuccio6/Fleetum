@@ -1,4 +1,5 @@
 import { httpClient } from "../../infrastructure/api/http-client";
+import type { CompanyRentalSnapshot } from "./contract-rental-details-usecases";
 
 export type TenantCompanyProfilePayload = {
   legalName: string;
@@ -28,6 +29,7 @@ export type TenantCompanyProfilePayload = {
   fontFamily?: string;
   contractFooterText?: string;
   defaultContractTerms?: string;
+  rentalDefaultsChange?: CompanyRentalSnapshot;
   termsVersion?: string;
   dpaVersion?: string;
 };

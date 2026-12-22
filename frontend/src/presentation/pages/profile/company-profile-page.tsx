@@ -1,6 +1,10 @@
 import {captureOperationContext,publishOperationFeedback} from "../../../application/stores/operation-feedback";
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { CargosConnectionPanel } from "../../components/contracts/cargos-connection-panel";
+import { CompanyRentalDefaultsEditor } from "../../components/contracts/company-rental-defaults-editor";
+import {
+  parseCompanyRentalDraft, type CompanyRentalDraft, type CompanyRentalDefaults
+} from "../../../application/usecases/contract-rental-details-usecases";
 import { Building2, CheckCircle2, FileText, Globe2, ImagePlus, Map, ShieldCheck, UploadCloud, Save } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -91,6 +95,12 @@ const normalizeForm = (data: TenantCompanyProfileResponse): TenantCompanyProfile
   dpaVersion: data.legalSettings?.dpaVersion ?? ""
 });
 
+const companyRentalSettings = (data: TenantCompanyProfileResponse | null) => ({
+  revision: Number(data?.legalSettings?.rentalDefaultsRevision ?? 0),
+  saved: (data?.legalSettings?.rentalDefaults ?? null) as CompanyRentalDefaults | null,
+  draft: null as CompanyRentalDraft | null
+});
+
 const requiredScoreTone = (percentage: number) => {
   if (percentage >= 90) return "admin-score admin-score-complete";
   if (percentage >= 65) return "admin-score";
@@ -145,6 +155,7 @@ export const CompanyProfilePage = ({ onboarding = false, nextPath }: CompanyProf
   const identity = `${currentUser?.tenantId}:${currentUser?.id}`;
   const [dataOwner, setDataOwner] = useState(identity);
   const [baseline, setBaseline] = useState<TenantCompanyProfilePayload | null>(null);
+  const [rentalDefaults, setRentalDefaults] = useState(() => companyRentalSettings(null));
   const [confirmation, setConfirmation] = useState<"logo" | "restore" | null>(null);
   const lock = useRef(false), request = useRef(0), activeIdentity = useRef(identity);
   activeIdentity.current = identity;
@@ -198,6 +209,7 @@ export const CompanyProfilePage = ({ onboarding = false, nextPath }: CompanyProf
         nextForm.adminEmail = currentUser.email;
       }
       setForm(nextForm); setBaseline(nextForm);
+      setRentalDefaults(companyRentalSettings(result));
     } catch (err) {
       if (sequence === request.current && activeIdentity.current === identity) setError((err as Error).message);
     } finally {
@@ -207,6 +219,7 @@ export const CompanyProfilePage = ({ onboarding = false, nextPath }: CompanyProf
 
   useEffect(() => {
     setProfileState(null); setForm(initialForm); setBaseline(null); setVerificationDocumentFile(null); setConfirmation(null); setSuccess(null);
+    setRentalDefaults(companyRentalSettings(null));
     void loadProfile();
     return () => { ++request.current; };
   }, [identity, canRead]);
@@ -318,6 +331,9 @@ export const CompanyProfilePage = ({ onboarding = false, nextPath }: CompanyProf
 
       const result = await tenantProfileUseCases.updateProfile({
         ...form,
+        ...(!onboarding && rentalDefaults.draft ? { rentalDefaultsChange: {
+          revision: rentalDefaults.revision, terms: parseCompanyRentalDraft(rentalDefaults.draft)
+        } } : {}),
         vatNumber: normalizeVatNumberForCountry(form.vatNumber, form.country),
         taxCode: normalizeTaxCode(form.taxCode),
         sdiCode: normalizeSdiCode(form.sdiCode),
@@ -328,6 +344,7 @@ export const CompanyProfilePage = ({ onboarding = false, nextPath }: CompanyProf
       if (activeIdentity.current !== identity) return;
       setProfileState(result);
       const savedForm = normalizeForm(result); setForm(savedForm); setBaseline(savedForm);
+      setRentalDefaults(companyRentalSettings(result));
       if (verificationDocumentFile) {
         setUploadingVerificationDocument(true);
         try { await tenantProfileUseCases.uploadCompanyVerificationDocument(verificationDocumentFile); }
@@ -336,7 +353,7 @@ export const CompanyProfilePage = ({ onboarding = false, nextPath }: CompanyProf
       }
       publishOperationFeedback(setSuccess, onboarding
           ? "Dati aziendali salvati. Ora puoi scegliere il piano e attivare il trial con carta."
-          : "Profilo azienda salvato. I prossimi contratti useranno questi dati.", notificationScope);
+          : "Profilo azienda salvato. Puoi usare le condizioni predefinite nelle nuove bozze.", notificationScope);
       if (onboarding) {
         trackPublicEvent("ONBOARDING_COMPANY_COMPLETED", {
           source: "company_onboarding",
@@ -695,28 +712,34 @@ export const CompanyProfilePage = ({ onboarding = false, nextPath }: CompanyProf
           </CardHeader>
           <CardContent className="grid gap-3 xl:grid-cols-2">
             <div className="grid gap-1.5">
-              <Label htmlFor="company-field-27">Testo footer contratto</Label>
+              <Label htmlFor="company-field-27">Dati societari integrativi del locatore</Label>
               <Textarea id="company-field-27"
                 rows={4}
                 value={form.contractFooterText ?? ""}
                 onChange={(e) => updateField("contractFooterText", e.target.value)}
-                placeholder="Dati fiscali, note legali, recapiti o informazioni di cortesia..."
+                maxLength={1200}
+                placeholder="Ufficio e numero del Registro delle imprese, capitale versato e altre indicazioni societarie applicabili"
               />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="company-field-28">Condizioni contrattuali default</Label>
+              <Label htmlFor="company-field-28">Clausole aziendali aggiuntive</Label>
               <Textarea id="company-field-28"
                 rows={4}
                 value={form.defaultContractTerms ?? ""}
                 onChange={(e) => updateField("defaultContractTerms", e.target.value)}
-                placeholder="Condizioni standard da proporre nei template contratto..."
+                maxLength={12000}
+                placeholder="Testo da integrare nel contratto dopo la verifica legale"
               />
             </div>
+            {!onboarding && baseline && <CompanyRentalDefaultsEditor
+              {...rentalDefaults}
+              onChange={draft => setRentalDefaults(current => ({ ...current, draft }))}
+            />}
           </CardContent>
         </Card>
 
         <div className="admin-save-bar">
-          <div className="admin-save-actions"><p className="admin-context">{baseline && (JSON.stringify(form) !== JSON.stringify(baseline) || verificationDocumentFile) ? "Modifiche da salvare" : "Dati caricati dal server"}</p>
+          <div className="admin-save-actions"><p className="admin-context">{baseline && (JSON.stringify(form) !== JSON.stringify(baseline) || rentalDefaults.draft || verificationDocumentFile) ? "Modifiche da salvare" : "Dati caricati dal server"}</p>
             <Button type="button" variant="outline" onClick={() => setConfirmation("restore")} disabled={loading || saving}>
               Ripristina
             </Button>

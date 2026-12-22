@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { companyRentalChangeSchema } from "../../../application/services/company-rental-defaults.js";
 import { validateCompanyRegistrationDraft } from "../../../shared/validation/company-registration.js";
 
 const emptyToUndefined = (value: unknown) => {
@@ -45,7 +46,7 @@ const withCompanyFiscalRules = <T extends z.ZodType<Record<string, string | unde
     });
   });
 
-export const tenantCompanyProfileSchema = withCompanyFiscalRules(z.object({
+export const signupCompanySchema = withCompanyFiscalRules(z.object({
   legalName: z.string().trim().min(2).max(180),
   tradeName: optionalText(180),
   legalForm: optionalText(80),
@@ -76,7 +77,10 @@ export const tenantCompanyProfileSchema = withCompanyFiscalRules(z.object({
   dpaVersion: optionalText(40)
 }));
 
-export const signupCompanySchema = tenantCompanyProfileSchema;
+// This edit is only available to company administrators through the protected profile route.
+export const tenantCompanyProfileSchema = signupCompanySchema.safeExtend({
+  rentalDefaultsChange: companyRentalChangeSchema.optional()
+});
 
 export type TenantCompanyProfileInput = z.infer<typeof tenantCompanyProfileSchema>;
 export type SignupCompanyInput = z.infer<typeof signupCompanySchema>;

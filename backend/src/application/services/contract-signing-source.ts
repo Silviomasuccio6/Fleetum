@@ -1,3 +1,4 @@
+import {corsaVehicleKey,isNewRentalDraft} from "./corsa-contract-selection.js";
 import {collectionBalance} from "../../domain/payments/rental-collection-policy.js";
 import {ExactMoneyReader} from "../../infrastructure/database/exact-money-reader.js";
 import {resolveContractDrivers,driverIssues} from "./contract-rental-drivers.js";
@@ -21,9 +22,15 @@ export async function loadSigningSource(tenantId:string,bookingId:string,db:Pris
  [contract.booking]=await reader.hydrate("RentalBooking",[contract.booking],{tenantId});
  const {booking,tenant,template}=contract,{tenantProfile:profile,tenantBranding:branding,tenantLegalSettings:legal}=tenant;
  const drivers=await resolveContractDrivers(tenantId,contract.rentalTerms,db,false);
- const companyName=profile?.tradeName??profile?.legalName??template?.companyName??tenant.name;
+ // The new form always records an explicit choice, including "none". Retain
+ // the exact former fallback chain for legacy invitations without that field.
+ const parsedTerms=rentalTermsSchema.safeParse(contract.rentalTerms);
+ const legacyName=profile?.tradeName??profile?.legalName??template?.companyName??tenant.name;
+ const companyName=parsedTerms.success&&parsedTerms.data.corsaBodyStyle
+   ? profile?.legalName?.trim() || legacyName : legacyName;
  const input:Parameters<typeof buildEnterpriseContractPdf>[0]={
-  contract:{issuedAt:contract.issuedAt,documentRevision:contract.documentRevision,rentalTerms:contract.rentalTerms,drivers,title:contract.title,content:[contract.content,legal?.defaultContractTerms&&!contract.content.includes(legal.defaultContractTerms)?"CONDIZIONI AZIENDALI\n"+legal.defaultContractTerms:null,legal?.contractFooterText].filter(Boolean).join("\n\n"),status:"READY",templateVersion:contract.templateVersion,createdAt:contract.createdAt,updatedAt:contract.createdAt,signedAt:null,lastSentAt:null,latestDelivery:null},
+  contract:{corsaDraftAuto:isNewRentalDraft(contract),corsaVehicleKey:corsaVehicleKey(booking.vehicle),
+    issuedAt:contract.issuedAt,documentRevision:contract.documentRevision,rentalTerms:contract.rentalTerms,drivers,title:contract.title,content:[contract.content,legal?.defaultContractTerms&&!contract.content.includes(legal.defaultContractTerms)?"CONDIZIONI AZIENDALI\n"+legal.defaultContractTerms:null,legal?.contractFooterText].filter(Boolean).join("\n\n"),status:"READY",templateVersion:contract.templateVersion,createdAt:contract.createdAt,updatedAt:contract.createdAt,signedAt:null,lastSentAt:null,latestDelivery:null},
   booking:{code:booking.code,status:"CONFIRMED",contractStatus:"READY",customerName:booking.customerName,customerEmail:booking.customerEmail,customerPhone:booking.customerPhone,customerDocument:booking.customerDocument,pickupAt:booking.pickupAt,returnAt:booking.returnAt,pickupLocation:booking.pickupLocation,returnLocation:booking.returnLocation,pickupKm:booking.pickupKm,returnKm:null,expectedTotal:booking.expectedTotal,finalTotal:booking.finalTotal,priceAgreement:booking.priceAgreement,vehicle:booking.vehicle,customer:booking.customer,pricingSnapshot:booking.pricingSnapshot},
   branding:{companyName,companyAddress:profile?[profile.legalAddress,profile.postalCode,profile.city,profile.province,profile.country].filter(Boolean).join(", "):template?.companyAddress,companyVat:profile?[profile.vatNumber?`P.IVA ${profile.vatNumber}`:null,profile.taxCode?`CF ${profile.taxCode}`:null].filter(Boolean).join(" · "):template?.companyVat,companyEmail:profile?.email??profile?.pec??template?.companyEmail,companyPhone:profile?.phone??template?.companyPhone,logoFilePath:branding?.logoFilePath??template?.logoFilePath,logoFileName:branding?.logoFileName??template?.logoFileName,brandPrimary:branding?.primaryColor??template?.brandPrimary,brandAccent:branding?.accentColor??template?.brandAccent,brandFont:branding?.fontFamily??template?.brandFont}
  };

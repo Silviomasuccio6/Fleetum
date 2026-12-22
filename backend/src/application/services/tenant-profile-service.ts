@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { saveCompanyRentalDefaults } from "./company-rental-defaults.js";
 import { prisma } from "../../infrastructure/database/prisma/client.js";
 import { assertCompanyResourceView } from "../../infrastructure/auth/company-resource-access.js";
 import {
@@ -287,6 +288,10 @@ export class TenantProfileService {
         }
       });
 
+      if (input.rentalDefaultsChange) {
+        Object.assign(legalSettings, await saveCompanyRentalDefaults(tx, tenantId, input.rentalDefaultsChange));
+      }
+
       await tx.auditLog.create({
         data: {
           tenantId,
@@ -296,6 +301,7 @@ export class TenantProfileService {
           resourceId: profile.id,
           details: {
             legalName: profile.legalName,
+            ...(input.rentalDefaultsChange ? { rentalDefaultsRevision: legalSettings.rentalDefaultsRevision } : {}),
             completeness: this.profileCompleteness(profile as unknown as Record<string, unknown>, branding)
           }
         }
@@ -493,7 +499,7 @@ export class TenantProfileService {
     const { profile, branding, legalSettings } = current;
 
     return {
-      companyName: profile?.tradeName ?? profile?.legalName ?? undefined,
+      companyName: profile?.legalName?.trim() || profile?.tradeName || undefined,
       companyAddress: [profile?.legalAddress, profile?.postalCode, profile?.city, profile?.province, profile?.country].filter(Boolean).join(", "),
       companyVat: [profile?.vatNumber ? `P.IVA ${profile.vatNumber}` : null, profile?.taxCode ? `CF ${profile.taxCode}` : null]
         .filter(Boolean)
