@@ -5,7 +5,7 @@ import { PDFParse } from "pdf-parse";
 import { buildEnterpriseContractPdf, type EnterpriseContractPdfInput } from "../src/application/services/enterprise-contract-pdf-service.js";
 import { corsaStyles, corsaStyleIds } from "../src/application/services/corsa-body-styles.js";
 import { rentalTermsSchema,emptyRentalTerms } from "../src/application/services/contract-rental-terms.js";
-import { defaultContractTemplate, renderContractTemplate } from "../src/application/services/booking-contract-service.js";
+import { corsaDraftContent, renderContractTemplate } from "../src/application/services/booking-contract-service.js";
 import { professionalContractFixture } from "./helpers/contract-pdf-fixture.js";
 import { syntheticTerms } from "./helpers/contract-rental-terms.js";
 
@@ -34,7 +34,7 @@ for (const style of [...corsaStyleIds,"none"]){
  test("A4 Corsa • "+style+" • identity, full text, legibility, signature and size",async()=>{
   const ex=professionalContractFixture();
   const input:EnterpriseContractPdfInput=ex;
-  input.contract.content=renderContractTemplate(defaultContractTemplate().content,{"booking.code":input.booking.code});
+  input.contract.content=renderContractTemplate(corsaDraftContent,{"booking.code":input.booking.code});
   input.contract.rentalTerms={...ex.contract.rentalTerms,corsaBodyStyle:style};
   const bytes=await buildEnterpriseContractPdf(input,{emailSigning:true});
   assert.ok(bytes.length<3*1024*1024);

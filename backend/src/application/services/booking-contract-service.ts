@@ -126,9 +126,8 @@ export const renderContractTemplate = (template: string, dictionary: Record<stri
   });
 };
 
-export const defaultContractTemplate = () => ({
-  name: "Corsa · Noleggio senza conducente",
-  content: [
+// Review copy for the editor. It must not be used by automatic template creation.
+export const corsaDraftContent = [
     "CONDIZIONI GENERALI DEL NOLEGGIO SENZA CONDUCENTE",
     "Riferimento prenotazione: {{booking.code}}",
     "",
@@ -183,6 +182,53 @@ export const defaultContractTemplate = () => ({
     "13. SOTTOSCRIZIONE E APPROVAZIONI SPECIFICHE",
     "La firma riguarda questa versione. Il Cliente ne riceve copia su supporto conservabile. L’eventuale conferma con codice email è associata all’impronta del PDF e non è descritta come firma qualificata o avanzata.",
     "La firma generale non sostituisce la specifica approvazione scritta eventualmente richiesta dagli artt. 1341 e 1342 c.c. Le relative pattuizioni, identificate per numero e oggetto, sono sottoposte separatamente al Cliente. Restano ferme le tutele contro le clausole abusive."
+  ].join("\n");
+
+export const defaultContractTemplate = () => ({
+  name: "Template contratto noleggio enterprise",
+  content: [
+    "CONDIZIONI GENERALI DEL NOLEGGIO SENZA CONDUCENTE",
+    "Riferimento prenotazione: {{booking.code}}",
+    "",
+    "1. PARTI E DOCUMENTI DEL CONTRATTO",
+    "Locatore, intestatario, eventuale rappresentante, conducenti, veicolo, periodo e luoghi sono identificati nelle sezioni specifiche di questo documento. Le condizioni economiche concordate e le regole operative riportate nel riepilogo ne fanno parte. Eventuali divergenze devono essere chiarite prima della sottoscrizione.",
+    "",
+    "2. CONDUCENTI AUTORIZZATI",
+    "I conducenti autorizzati sono esclusivamente le persone fisiche identificate nella sezione Conducenti autorizzati. L’intestatario e il legale rappresentante non sono automaticamente autorizzati alla guida. Il Locatore verifica documenti, validità e categoria della patente, nonché i requisiti previsti per il veicolo e dalle coperture concordate, prima della consegna.",
+    "L’aggiunta o sostituzione di un conducente richiede identificazione e accordo documentato prima della guida; non modifica retroattivamente un documento già sottoscritto.",
+    "",
+    "3. VEICOLO, DURATA E TERRITORIO",
+    "Il veicolo è concesso temporaneamente senza conducente per il periodo e nei luoghi indicati. Il Cliente lo utilizza con diligenza, nel rispetto del Codice della strada, della destinazione d’uso e del territorio consentito. Gare, subnoleggio, traino non autorizzato, uso illecito e guida senza i requisiti richiesti non sono consentiti.",
+    "",
+    "4. PREZZO E PAGAMENTO",
+    "Importi, IVA, sconti, chilometri inclusi, condizioni degli extra e modalità di pagamento sono quelli espressamente concordati e riportati nel documento e nel preventivo richiamato. Un valore non compilato non equivale a zero. Gli importi consuntivi non ancora determinati devono essere documentati e comunicati prima della relativa richiesta, secondo gli accordi e la normativa applicabile.",
+    "",
+    "5. CAUZIONE, COPERTURE E FRANCHIGIE",
+    "Cauzione, coperture, esclusioni e franchigie sono indicate nelle condizioni specifiche. La cauzione è distinta dal corrispettivo del noleggio; la sua indicazione non attesta un incasso né autorizza di per sé un addebito. Modalità di costituzione, eventuali trattenute motivate e svincolo seguono l’accordo di pagamento e la documentazione dell’evento. Una franchigia non costituisce un addebito automatico.",
+    "",
+    "6. CONSEGNA E VERBALE",
+    "Alla consegna le parti verificano condizioni del veicolo, danni preesistenti, chilometraggio, carburante o carica, dotazioni, chiavi e documenti. Le risultanze e le eventuali contestazioni sono riportate nel verbale e nelle fotografie associate. La firma di questo contratto prima del ritiro non attesta la futura consegna né l’assenza di difetti non ancora verificati.",
+    "",
+    "7. RICONSEGNA, RITARDI E PROROGHE",
+    "Il Cliente riconsegna il veicolo nel luogo e all’orario concordati, con le dotazioni ricevute. Il confronto avviene rispetto al verbale iniziale, tenendo conto della normale usura. Proroghe, rientri in altra sede e ritardi sono gestiti secondo le condizioni specifiche; il Cliente contatta il Locatore prima della scadenza ove possibile. Eventuali differenze sono descritte e documentate, con possibilità di osservazioni del Cliente.",
+    "",
+    "8. CARBURANTE, RICARICA E CHILOMETRI",
+    "Livelli iniziali e finali, chilometri e criteri di rifornimento o ricarica sono rilevati nei verbali. Eccedenze, servizi o differenze possono essere richiesti soltanto secondo le condizioni concordate e con il relativo riscontro, senza duplicare importi già compresi nel prezzo.",
+    "",
+    "9. SINISTRI, FURTO E ASSISTENZA",
+    "In caso di incidente, furto, guasto o anomalia, il Cliente mette in sicurezza le persone e il veicolo, avvisa tempestivamente il Locatore ai contatti di assistenza indicati e segue le istruzioni ricevute, ferme le comunicazioni alle autorità quando richieste. Raccoglie, ove possibile e in sicurezza, dati utili, fotografie e documentazione dell’evento. Responsabilità, coperture ed eventuali esclusioni sono valutate secondo i fatti documentati, gli accordi e la normativa applicabile.",
+    "",
+    "10. ANNULLAMENTO E MANCATO RITIRO",
+    "Condizioni, termini ed eventuali importi applicabili sono quelli specificamente comunicati e concordati prima della prenotazione, riportati nelle condizioni specifiche. Restano fermi i diritti inderogabili del Cliente. Non si applicano importi o termini non espressamente determinati nel relativo accordo.",
+    "",
+    "11. DATI PERSONALI E COMUNICAZIONI",
+    "Il Locatore fornisce separatamente l’informativa sul trattamento dei dati, indicando titolare, finalità, basi giuridiche, destinatari, conservazione e diritti. I recapiti possono essere utilizzati per le comunicazioni necessarie al noleggio e agli adempimenti previsti. Gli eventuali obblighi di pubblica sicurezza sono gestiti dal Locatore. La firma del contratto non costituisce consenso a comunicazioni promozionali.",
+    "",
+    "12. ALLEGATI E MODIFICHE",
+    "L’elenco dei documenti richiamati identifica quelli previsti per la pratica; la loro effettiva consegna e accettazione devono essere verificate separatamente. Un elenco non equivale alla consegna dei file. Modifiche successive e nuovi accordi sono documentati in una nuova versione, mantenendo disponibile quella già sottoscritta.",
+    "",
+    "13. SOTTOSCRIZIONE E APPROVAZIONI SPECIFICHE",
+    "La sottoscrizione riguarda questa esatta versione del documento. La conferma tramite codice email viene registrata insieme all’impronta del PDF; non è descritta come firma qualificata o avanzata. Le clausole che richiedono una specifica approvazione devono essere individuate e gestite separatamente prima dell’utilizzo del modello. Il Cliente può chiedere chiarimenti prima di firmare e riceve copia del documento sottoscritto."
   ].join("\n"),
   emailSubject: "Contratto noleggio {{booking.code}}",
   emailBody: [

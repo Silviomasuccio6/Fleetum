@@ -150,3 +150,19 @@ test("the 40-page limit also applies to the redesigned layout", async () => {
   input.contract.content = "A\n".repeat(1800);
   await assert.rejects(buildEnterpriseContractPdf(input), { code: "CONTRACT_PDF_TOO_MANY_PAGES", statusCode: 422 });
 });
+
+test("the company tax identifier stays whole in every footer, even for long names", async () => {
+  const input = professionalContractFixture();
+  input.branding.companyName = "Autonoleggio QA con una denominazione particolarmente estesa";
+  input.branding.companyVat = "00000000000";
+  const { texts } = await render(input);
+  for (const page of texts) {
+    assert.match(page, /P\.IVA 00000000000\s+Powered by Fleetum/);
+  }
+});
+
+test("new company templates keep the established wording until the editor chooses Corsa", () => {
+  const current = defaultContractTemplate();
+  assert.equal(current.name, "Template contratto noleggio enterprise");
+  assert.ok(current.content.includes("Locatore, intestatario, eventuale rappresentante"));
+});

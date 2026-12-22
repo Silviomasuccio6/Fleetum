@@ -34,6 +34,7 @@ import { AppError } from "../../../shared/errors/app-error.js";
 import { env } from "../../../shared/config/env.js";
 import {
   buildContractTemplateMap,
+  corsaDraftContent,
   defaultContractTemplate,
   renderContractTemplate,
   sanitizeTemplateInput
@@ -2827,7 +2828,7 @@ export class RentalBookingsController {
     assertSharedCompanyResourceView(req.auth!.tenantId);
     const tenantId = req.auth!.tenantId;
     const template = await this.getOrCreateDefaultTemplate(tenantId, req.auth?.userId);
-    res.json({ ...template, corsaDraft: defaultContractTemplate().content });
+    res.json({ ...template, corsaDraft: corsaDraftContent });
   };
 
   updateDefaultContractTemplate = async (req: Request, res: Response) => {

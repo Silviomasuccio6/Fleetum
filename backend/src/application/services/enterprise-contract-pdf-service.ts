@@ -458,11 +458,19 @@ export const buildEnterpriseContractPdf = async (
     cursorY = baseline - 32;
   };
   const footers = () => {
+    // Shorten the running name first. Never print part of a tax identifier.
+    const suffix = " · " + taxId;
+    const nameWidth = 192 - regularFont.widthOfTextAtSize(suffix, 8);
+    const footerIdentity = nameWidth >= 28
+      ? running(companyName, nameWidth, 8) + suffix
+      : regularFont.widthOfTextAtSize(taxId, 8) <= 192
+        ? taxId
+        : running(companyName, 192, 8);
     const pages = pdfDoc.getPages();
     pages.forEach((current, i) => {
       page = current;
       rule(MARGIN_X, 41, right);
-      text(running(companyName + " · " + taxId, 192, 8), MARGIN_X, 25, 8, regularFont, muted);
+      text(footerIdentity, MARGIN_X, 25, 8, regularFont, muted);
       const poweredBy = "Powered by Fleetum";
       const logoX = middle - regularFont.widthOfTextAtSize(poweredBy, 7.8) / 2;
       if (fleetumMark) {
