@@ -112,15 +112,33 @@ export function PrintSheets({doc,phase}:{doc:Report;phase:Phase}) {
   return <><Sheet doc={doc} phase="pickup"/>{phase==="return"&&<Sheet doc={doc} phase="return"/>}</>;
 }
 
-// Some browsers return from print() while the preview is still open.
-export function watchPrintEnd(target: EventTarget, cleanup: () => void) {
+// A non-blocking print dialog can outlive print(). Never time out an open preview.
+export function printPreparedFrame(target: Window, cleanup: () => void) {
   const events = new AbortController();
+  const options = {signal:events.signal};
   const finish = () => {
+    if (events.signal.aborted) return;
     events.abort();
-    setTimeout(cleanup, 1000);
+    setTimeout(cleanup,1000);
   };
-  target.addEventListener("afterprint", finish, {signal: events.signal});
-  target.addEventListener("pagehide", finish, {signal: events.signal});
+  try {
+    const host=target.parent;
+    const media=target.matchMedia("print");
+    target.addEventListener("afterprint",finish,options);
+    target.addEventListener("pagehide",finish,options);
+    host.addEventListener("pagehide",finish,options);
+    media.addEventListener("change",()=>{if (!media.matches) finish();},options);
+    // Fallback when no print event arrives. Wait for interaction back in Fleetum.
+    const resume=()=>{if (!media.matches && host.document.hasFocus()) finish();};
+    host.addEventListener("pointerdown",resume,options);
+    host.addEventListener("keydown",resume,options);
+    target.focus();
+    target.print();
+  } catch (cause) {
+    events.abort();
+    cleanup();
+    throw new Error("Impossibile avviare la stampa. Chiudi eventuali finestre di stampa aperte e riprova.",{cause});
+  }
 }
 
 export async function printReport(record:Report,phase:Phase,bookingCode?:string) {
@@ -143,15 +161,18 @@ export async function printReport(record:Report,phase:Phase,bookingCode?:string)
   const cleanup=()=>{if(frame.isConnected){root.unmount();frame.remove();}};
   try {
     flushSync(()=>root.render(<PrintSheets doc={doc} phase={phase}/>));
+  } catch (cause) {
+    cleanup();
+    throw new Error("Impossibile preparare il verbale per la stampa. Riprova.",{cause});
+  }
+  try {
     await Promise.all(Array.from(page.images, async image=>{
       image.src = new URL(image.getAttribute("src")||"", document.baseURI).href;
       await image.decode();
     }));
-    watchPrintEnd(target,cleanup);
-    target.focus();
-    target.print();
-  } catch {
+  } catch (cause) {
     cleanup();
-    throw new Error("Stampa non riuscita. Controlla che la sagoma sia visibile e riprova.");
+    throw new Error("Impossibile caricare la sagoma per la stampa. Verifica l’immagine e riprova.",{cause});
   }
+  printPreparedFrame(target,cleanup);
 }
