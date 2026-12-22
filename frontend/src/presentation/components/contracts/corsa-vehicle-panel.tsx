@@ -47,7 +47,9 @@ export function CorsaVehiclePanel({bookingId, bookingCode, styleId, vehicle, veh
         <p className="text-sm">{[vehicleLabel,plate].filter(Boolean).join(" · ")}</p>
         <Select id={selector} value={automatic ? "auto-v1" : manual || "none"} disabled={disabled}
           onChange={event => { setPending(""); onChange(event.target.value); }}>
-          {vehicle && <option value="auto-v1">{autoLabel}</option>}
+          {(vehicle || automatic) && <option value="auto-v1" disabled={!vehicle}>
+            {vehicle ? autoLabel : "Automatica · Veicolo non disponibile"}
+          </option>}
           <option value="none">Solo marca, modello e targa</option>
           <optgroup label="Scelta manuale">
             {Object.entries(corsaStyles).map(([id,label]) => <option value={id} key={id}>{label}</option>)}

@@ -62,7 +62,7 @@ function End({shape,rear}:{shape:Shape;rear:boolean}) {
       <rect x={l+2} y="76" width="17" height="24" rx="4"/>
       <rect x={141-l} y="76" width="17" height="24" rx="4"/>
     </g>
-    <path d={`M${l} 83 V64 Q${l} 56 ${l+4} 51 L${b} ${t+7} Q${b+1} ${t} ${b+13} ${t} H${147-b} Q${158-b} ${t} ${160-b} ${t+7} L${156-l} 51 Q${160-l} 55 ${160-l} 64 V83 Q${160-l} 89 ${151-l} 89 H${l+9} Q${l} 89 ${l} 83Z`} fill={body}/>
+    <path d={`M${l} 83 V64 Q${l} 56 ${l+4} 51 L${b} ${t+7} Q${b+1} ${t} ${b+13} ${t} H${147-b} Q${159-b} ${t} ${160-b} ${t+7} L${156-l} 51 Q${160-l} 56 ${160-l} 64 V83 Q${160-l} 89 ${151-l} 89 H${l+9} Q${l} 89 ${l} 83Z`} fill={body}/>
     {!(cargo && rear)&&<path d={`M${l+10} ${g} L${b+4} ${t+7} Q80 ${t+3} ${156-b} ${t+7} L${150-l} ${g}Z`} fill={glass}/>}
     <path d={`M${l+6} ${g+2} H${154-l} M${l+1} 78 H${159-l}`} stroke={steel}/>
     {!rear&&<g>

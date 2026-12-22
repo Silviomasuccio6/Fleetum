@@ -58,3 +58,34 @@ test("fill only empty draft inputs preserving drivers, vehicle, edited fields an
  const second=c.fillEmptyRentalFields(next.draft,next.amounts,next.annexes,defaults);
  assert.equal(second.count,0);
 });
+
+// Exercise the panel's loader dependencies without starting an HTTP request.
+test("late vehicle labels preserve pending edits, while changing booking or site invalidates the form",()=>{
+ const filename="../src/presentation/components/contracts/contract-rental-details-panel.tsx";
+ const source=readFileSync(new URL(filename,import.meta.url),"utf8");
+ const effects:unknown[][]=[];
+ const scope={owner:"qa",revision:1};
+ const hooks={
+  useState:(value:unknown)=>[value,()=>{}],
+  useId:()=>"qa",
+  useRef:(current:unknown)=>({current}),
+  useEffect:(_:()=>void,deps:unknown[])=>effects.push(deps),
+  useSiteAccessStore:(select:(state:typeof scope)=>unknown)=>select(scope),
+  jsx:()=>null,jsxs:()=>null
+ };
+ const exports:any={};
+ const js=ts.transpileModule(source,{compilerOptions:{
+  module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX
+ }}).outputText;
+ runInNewContext(js,{exports,require:()=>hooks});
+ const render=(bookingId:string,labels={})=>{
+  effects.length=0;
+  exports.ContractRentalDetailsPanel({bookingId,vehicleId:"vehicle-1",...labels});
+  return JSON.stringify(effects);
+ };
+ const first=render("booking-a");
+ assert.equal(render("booking-a",{plate:"QA000AA",vehicleLabel:"Panda"}),first);
+ assert.notEqual(render("booking-b"),first);
+ scope.revision++;
+ assert.notEqual(render("booking-a"),first);
+});

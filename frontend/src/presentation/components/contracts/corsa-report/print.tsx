@@ -112,6 +112,17 @@ export function PrintSheets({doc,phase}:{doc:Report;phase:Phase}) {
   return <><Sheet doc={doc} phase="pickup"/>{phase==="return"&&<Sheet doc={doc} phase="return"/>}</>;
 }
 
+// Some browsers return from print() while the preview is still open.
+export function watchPrintEnd(target: EventTarget, cleanup: () => void) {
+  const events = new AbortController();
+  const finish = () => {
+    events.abort();
+    setTimeout(cleanup, 1000);
+  };
+  target.addEventListener("afterprint", finish, {signal: events.signal});
+  target.addEventListener("pagehide", finish, {signal: events.signal});
+}
+
 export async function printReport(record:Report,phase:Phase,bookingCode?:string) {
   // Use the reference on the customer copy. Import still checks the internal booking id.
   const doc = bookingCode ? {...record, bookingId:bookingCode} : record;
@@ -136,10 +147,9 @@ export async function printReport(record:Report,phase:Phase,bookingCode?:string)
       image.src = new URL(image.getAttribute("src")||"", document.baseURI).href;
       await image.decode();
     }));
-    target.addEventListener("afterprint",()=>setTimeout(cleanup,1000),{once:true});
+    watchPrintEnd(target,cleanup);
     target.focus();
     target.print();
-    setTimeout(cleanup,120000);
   } catch {
     cleanup();
     throw new Error("Stampa non riuscita. Controlla che la sagoma sia visibile e riprova.");

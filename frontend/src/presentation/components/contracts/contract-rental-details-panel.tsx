@@ -9,18 +9,21 @@ import {Label} from "../ui/label";
 import {Select} from "../ui/select";
 import {Textarea} from "../ui/textarea";
 
-export function ContractRentalDetailsPanel({bookingId,bookingCode,plate,vehicleLabel,canManage,freeze,onSaved,onDirtyChange}:{bookingId:string;bookingCode?:string;plate?:string;vehicleLabel?:string;canManage:boolean;freeze:boolean;onSaved:()=>void;onDirtyChange?:(dirty:boolean)=>void}){
- const owner=useSiteAccessStore(s=>s.owner),revision=useSiteAccessStore(s=>s.revision),context=JSON.stringify([owner,revision,bookingId,plate,vehicleLabel]),id=useId();
- const[data,setData]=useState<{context:string;value:RentalDetails}|null>(null),[draft,setDraft]=useState<RentalTerms|null>(null),[amounts,setAmounts]=useState<Record<string,string>>({}),[annexes,setAnnexes]=useState("");
+export function ContractRentalDetailsPanel({bookingId,bookingCode,vehicleId,plate,vehicleLabel,canManage,freeze,onSaved,onDirtyChange}:{bookingId:string;bookingCode?:string;vehicleId?:string;plate?:string;vehicleLabel?:string;canManage:boolean;freeze:boolean;onSaved:()=>void;onDirtyChange?:(dirty:boolean)=>void}){
+ const owner=useSiteAccessStore(s=>s.owner),revision=useSiteAccessStore(s=>s.revision),context=JSON.stringify([owner,revision,bookingId]),id=useId();
+ const[data,setData]=useState<{context:string;vehicleId?:string;value:RentalDetails}|null>(null),[draft,setDraft]=useState<RentalTerms|null>(null),[amounts,setAmounts]=useState<Record<string,string>>({}),[annexes,setAnnexes]=useState("");
  const[search,setSearch]=useState(""),[options,setOptions]=useState<DriverOption[]>([]),[searchBusy,setSearchBusy]=useState(false),[searchMessage,setSearchMessage]=useState("");
  const[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[reload,setReload]=useState(0),[invalid,setInvalid]=useState<string|null>(null);
  const seq=useRef(0),searchSeq=useRef(0),saving=useRef(false),alertRef=useRef<HTMLDivElement>(null);
  const [copying, setCopying] = useState(false);
- const current=data?.context===context?data.value:null,disabled=!current||!canManage||freeze||current.frozen||busy||copying;
+ const current=data?.context===context?data.value:null;
+ // Display labels may arrive late. Only an actual reassignment requires reloading the document.
+ const reassigned=Boolean(current && data?.vehicleId && vehicleId && data.vehicleId!==vehicleId);
+ const disabled=!current||reassigned||!canManage||freeze||current.frozen||busy||copying;
  const dirtyCallback=useRef(onDirtyChange);dirtyCallback.current=onDirtyChange;
  const dirty=Boolean(current&&draft&&(JSON.stringify(draft)!==JSON.stringify(current.terms)||annexes!==current.terms.annexes.join("\n")||Object.keys(amountLabels).some(key=>{const amount=current.terms[key as keyof typeof amountLabels];return(amounts[key]??"")!==(amount===null?"":(amount/100).toFixed(2).replace(".",","));})));
  useEffect(()=>{dirtyCallback.current?.(dirty);},[dirty]);
- const apply=(value:RentalDetails)=>{setData({context,value});setDraft(value.terms);setOptions(value.drivers);setAmounts(Object.fromEntries(Object.keys(amountLabels).map(key=>{const v=value.terms[key as keyof typeof amountLabels];return[key,v===null?"":(v/100).toFixed(2).replace(".",",")];})));setAnnexes(value.terms.annexes.join("\n"));};
+ const apply=(value:RentalDetails)=>{setData({context,vehicleId,value});setDraft(value.terms);setOptions(value.drivers);setAmounts(Object.fromEntries(Object.keys(amountLabels).map(key=>{const v=value.terms[key as keyof typeof amountLabels];return[key,v===null?"":(v/100).toFixed(2).replace(".",",")];})));setAnnexes(value.terms.annexes.join("\n"));};
  useEffect(()=>{let disposed=false;const n=++seq.current,stamp=captureSiteStamp();saving.current=false;setData(null);setDraft(null);setError("");setNotice("");setSearch("");setOptions([]);setBusy(false);setSearchMessage("");setSearchBusy(false);
   setCopying(false);
   void api.read(bookingId).then(value=>{assertSiteStamp(stamp);if(!disposed&&n===seq.current)apply(value);}).catch(e=>{if(!disposed&&n===seq.current)setError((e as Error).message);});
@@ -73,6 +76,12 @@ export function ContractRentalDetailsPanel({bookingId,bookingCode,plate,vehicleL
   <div><h3 className="font-semibold">Condizioni specifiche del noleggio</h3><p className="text-sm text-muted-foreground">Intestatario e firmatario restano quelli del contratto. Indica separatamente chi guiderà il veicolo e le condizioni concordate.</p></div>
   {error?<div ref={alertRef} tabIndex={-1} role="alert" className="text-sm text-destructive"><p>{error}</p>{invalid?<a href={`#${id}-${invalid}`} className="underline">Correggi l’importo</a>:<Button type="button" variant="outline" onClick={()=>setReload(v=>v+1)}>Ricarica condizioni salvate</Button>}</div>:null}
   {!current||!draft?<p role="status">Caricamento condizioni…</p>:<form onSubmit={e=>{e.preventDefault();void save();}} className="space-y-4">
+   {reassigned && <div role="alert" className="space-y-2 text-sm">
+    <p>La prenotazione è passata a un altro veicolo. Le condizioni mostrate si riferiscono al veicolo precedente. Prima di ricaricare, conserva le modifiche ed esporta eventuali verbali.</p>
+    <Button type="button" disabled={busy||copying} variant="outline" onClick={()=>{
+      if(window.confirm("Ricaricare le condizioni per il nuovo veicolo? Le modifiche non salvate e i verbali non esportati andranno persi."))setReload(v=>v+1);
+    }}>Ricarica per il nuovo veicolo</Button>
+   </div>}
    {current.frozen||freeze?<p className="text-sm">Documento protetto dalla firma. Per modificarlo revoca l’invito; il contratto già sottoscritto resta immutabile.</p>:null}
    <fieldset disabled={disabled} className="space-y-3"><legend className="font-medium mb-2">Conducenti autorizzati</legend>
     <Label htmlFor={`${id}-search`}>Cerca una persona nell’anagrafica aziendale</Label><div className="flex flex-wrap gap-2"><Input id={`${id}-search`} maxLength={100} value={search} onChange={e=>setSearch(e.target.value)} className="min-w-0 flex-1"/><Button type="button" variant="outline" disabled={searchBusy||search.trim().length<2} onClick={()=>void findDrivers()}>{searchBusy?"Ricerca…":"Cerca conducente"}</Button></div>
