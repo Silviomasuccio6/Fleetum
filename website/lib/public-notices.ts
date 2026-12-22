@@ -86,8 +86,8 @@ export const publicNotices = {
   "cookie": {
     "eyebrow": "Cookie",
     "title": "Cookie e preferenze",
-    "intro": "Qui puoi capire cosa viene salvato nel browser sul sito pubblico e nell’app. Puoi chiedere informazioni o registrarti anche mantenendo soltanto gli strumenti necessari.",
-    "revision": "2026-12-18",
+    "intro": "Qui puoi capire cosa viene salvato nel browser sul sito pubblico e nell’app. Puoi chiedere informazioni, accettare un invito e accedere anche se scegli solo gli strumenti necessari.",
+    "revision": "2026-12-22",
     "items": [
       [
         "La tua scelta",
@@ -116,7 +116,7 @@ export const publicNotices = {
       ],
       [
         "Cambiare idea",
-        "Apri la linguetta con il biscotto sul bordo destro, scegli le preferenze desiderate e salvale. Revocare interrompe la nuova raccolta e rimuove gli identificativi facoltativi di quel sito dal browser. Se accetti di nuovo verranno creati identificativi nuovi. Per cambiare la scelta anche sull’altra origine, apri le sue preferenze.",
+        "Sul sito e nella schermata di accesso apri la linguetta con il biscotto sul bordo destro. Nel gestionale apri il menu del profilo e seleziona «Preferenze cookie». Nella pagina di attivazione trovi lo stesso comando in fondo alla pagina. Scegli le preferenze e salvale. Revocare interrompe la nuova raccolta e rimuove gli identificativi facoltativi di quel sito dal browser. Se accetti di nuovo verranno creati identificativi nuovi. Per cambiare la scelta anche sull’altra origine, apri le sue preferenze.",
         "revoca"
       ],
       [
