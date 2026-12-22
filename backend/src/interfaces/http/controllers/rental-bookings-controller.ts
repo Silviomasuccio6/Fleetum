@@ -34,6 +34,7 @@ import { AppError } from "../../../shared/errors/app-error.js";
 import { env } from "../../../shared/config/env.js";
 import {
   buildContractTemplateMap,
+  corsaDraftContent,
   defaultContractTemplate,
   renderContractTemplate,
   sanitizeTemplateInput
@@ -805,11 +806,11 @@ export class RentalBookingsController {
       content: defaults.content,
       emailSubject: defaults.emailSubject,
       emailBody: defaults.emailBody,
-      companyName: tenantBranding.companyName ?? "Fleetum",
-      companyAddress: tenantBranding.companyAddress ?? "Via Demo 1, 00100 Roma",
-      companyVat: tenantBranding.companyVat ?? "P.IVA 00000000000",
-      companyEmail: tenantBranding.companyEmail ?? "contratti@fleetops.demo",
-      companyPhone: tenantBranding.companyPhone ?? "+39 000 0000000",
+      companyName: tenantBranding.companyName || null,
+      companyAddress: tenantBranding.companyAddress || null,
+      companyVat: tenantBranding.companyVat || null,
+      companyEmail: tenantBranding.companyEmail || null,
+      companyPhone: tenantBranding.companyPhone || null,
       logoFilePath: tenantBranding.logoFilePath,
       logoFileName: tenantBranding.logoFileName,
       brandPrimary: tenantBranding.brandPrimary ?? "#21375d",
@@ -2827,7 +2828,7 @@ export class RentalBookingsController {
     assertSharedCompanyResourceView(req.auth!.tenantId);
     const tenantId = req.auth!.tenantId;
     const template = await this.getOrCreateDefaultTemplate(tenantId, req.auth?.userId);
-    res.json(template);
+    res.json({ ...template, corsaDraft: corsaDraftContent });
   };
 
   updateDefaultContractTemplate = async (req: Request, res: Response) => {

@@ -199,6 +199,7 @@ export type RentalContractsMonitoringTimelineItem = {
 };
 
 export type ContractTemplate = {
+  corsaDraft?: string;
   id: string;
   name: string;
   content: string;

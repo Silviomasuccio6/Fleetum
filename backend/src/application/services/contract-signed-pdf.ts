@@ -1,6 +1,6 @@
 import {buildProfessionalSigningAppendix} from './contract-signing-appendix-pdf.js';
 import {CONTRACT_PDF_LAYOUT} from './contract-pdf-fonts.js';
-import {EMAIL_CONTRACT_LAYOUT,fillCustomerOtpField} from './enterprise-contract-pdf-service.js';
+import {EMAIL_CONTRACT_LAYOUT,IN_PERSON_CONTRACT_LAYOUT,fillCustomerOtpField,fillCustomerInPersonField} from './enterprise-contract-pdf-service.js';
 import type {ContractSigningRequest} from '@prisma/client';
 import sharp from 'sharp';
 import {PDFDocument,rgb,StandardFonts} from 'pdf-lib';
@@ -10,7 +10,11 @@ import {AppError} from '../../shared/errors/app-error.js';
 export async function buildSignedContractPdf(original:Buffer,row:ContractSigningRequest,signatureDataUrl?:string){
  const pdf=await PDFDocument.load(original);
  const emailField=pdf.getSubject()===EMAIL_CONTRACT_LAYOUT;
- if(emailField||pdf.getSubject()===CONTRACT_PDF_LAYOUT){
+ const inPersonField=pdf.getSubject()===IN_PERSON_CONTRACT_LAYOUT;
+ if(emailField||inPersonField||pdf.getSubject()===CONTRACT_PDF_LAYOUT){
+  if(inPersonField && (row.method!=='IN_PERSON'||row.status!=='SIGNED'||!row.signedAt||!row.evidence)){
+   throw new AppError('Firma in presenza non confermata.',409,'CONTRACT_NOT_SIGNED');
+  }
   if(emailField){
    if(row.method!=='EMAIL_OTP'||row.status!=='SIGNED'||!row.signedAt||!row.evidence){
     throw new AppError('Firma via email non confermata.',409,'CONTRACT_NOT_SIGNED');
@@ -26,9 +30,10 @@ export async function buildSignedContractPdf(original:Buffer,row:ContractSigning
    try{
     image=Buffer.from(signatureDataUrl.split(',')[1],'base64');
     const stats=await sharp(image,{limitInputPixels:2880000}).flatten({background:'#ffffff'}).stats(),meta=await sharp(image,{limitInputPixels:2880000}).metadata();
-    if(stats.channels.slice(0,3).every(channel=>channel.min>230)||!meta.width||!meta.height||meta.width<100||meta.height<40||meta.width>2400||meta.height>1200)throw new Error('invalid signature');
+    if(meta.format!=="png"||stats.channels.slice(0,3).every(channel=>channel.min>230)||!meta.width||!meta.height||meta.width<100||meta.height<40||meta.width>2400||meta.height>1200)throw new Error('invalid signature');
    }catch{throw new AppError('La firma non è un’immagine PNG leggibile.',422,'CONTRACT_SIGNATURE_INVALID');}
   }
+  if(inPersonField && image)await fillCustomerInPersonField(pdf,image,row.signedAt!);
   const appendix=await PDFDocument.load(await buildProfessionalSigningAppendix(row,image));
   for(const page of await pdf.copyPages(appendix,appendix.getPageIndices()))pdf.addPage(page);
   pdf.setModificationDate(row.signedAt!);return Buffer.from(await pdf.save());

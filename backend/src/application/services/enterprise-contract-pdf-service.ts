@@ -1,4 +1,6 @@
+import { lookupCorsa } from "../../../assets/corsa/automatic.mjs";
 import { formatContractDateTime } from "./contract-date-time.js";
+import { corsaStyles, corsaEdition } from "./corsa-body-styles.js";
 import {rentalTermsSchema,rentalTermLabels} from "./contract-rental-terms.js";
 import {contractPdfFonts,CONTRACT_PDF_LAYOUT} from "./contract-pdf-fonts.js";
 import {AppError} from "../../shared/errors/app-error.js";
@@ -25,6 +27,8 @@ export type EnterpriseContractPdfInput = {
     issuedAt?: Date | string | null;
     documentRevision?: number;
     rentalTerms?: unknown;
+    corsaDraftAuto?: boolean;
+    corsaVehicleKey?: string;
     drivers?: NonNullable<EnterpriseContractPdfInput["booking"]["customer"]>[];
     title: string;
     content: string;
@@ -142,28 +146,6 @@ const PAGE_W = 595.28;
 const PAGE_H = 841.89;
 const MARGIN_X = 42;
 const MARGIN_BOTTOM = 54;
-
-const BOOKING_STATUS_LABELS: Record<string, string> = {
-  DRAFT: "Bozza",
-  QUOTED: "Preventivo",
-  HOLD: "Opzione",
-  CONFIRMED: "Confermata",
-  CONTRACT_SIGNED: "Contratto firmato",
-  READY_FOR_HANDOVER: "Pronta consegna",
-  IN_RENT: "In noleggio",
-  CLOSED: "Chiusa",
-  CANCELED: "Annullata",
-  NO_SHOW: "No-show"
-};
-
-const CONTRACT_STATUS_LABELS: Record<string, string> = {
-  DRAFT: "Bozza",
-  READY: "Pronto",
-  SENT: "Inviato",
-  SIGNED: "Firmato",
-  ERROR: "Errore",
-  NOT_READY: "Non pronto"
-};
 
 const BASE_RATE_UNIT_LABELS: Record<string, string> = {
   DAILY: "Giornaliera",
@@ -292,6 +274,9 @@ const rentalDurationText = (pickupAt: Date | string, returnAt: Date | string) =>
   const diffMs = Math.max(0, dropoff.getTime() - pickup.getTime());
   const hours = diffMs / (1000 * 60 * 60);
   const days = hours / 24;
+  if (Number.isInteger(days)) {
+    return formatNumber(days) + (days === 1 ? " giorno" : " giorni") + " · " + formatNumber(hours) + " ore";
+  }
   return `${formatNumber(days, 2)} gg · ${formatNumber(hours, 1)} h`;
 };
 
@@ -309,25 +294,56 @@ const compactJoin = (...values: Array<string | null | undefined>) =>
     .join(" · ");
 
 export const EMAIL_CONTRACT_LAYOUT = CONTRACT_PDF_LAYOUT + " / email OTP";
+export const IN_PERSON_CONTRACT_LAYOUT = CONTRACT_PDF_LAYOUT + " / in person";
+const inPersonTop = PDFName.of("FleetumInPersonTop");
 const otpTop = PDFName.of("FleetumOtpTop");
 const clientX = MARGIN_X + 225;
 const operatorX = MARGIN_X + 390;
 const signatureHeight = 110;
 
 /** Fill only the reserved space on a copy of the exact document shown to the signer. */
-export async function fillCustomerOtpField(pdf: PDFDocument, signerName: string, signedAt: Date) {
+function customerField(pdf: PDFDocument, marker: PDFName) {
   const page = pdf.getPages().at(-1);
-  const position = page?.node.get(otpTop);
+  const position = page?.node.get(marker);
   const top = position instanceof PDFNumber ? position.asNumber() : NaN;
   if (!page || !Number.isFinite(top) || top < MARGIN_BOTTOM + signatureHeight ||
-      top > page.getHeight() - 32 || page.getWidth() !== PAGE_W || !signerName.trim()) {
+      top > page.getHeight() - 32 || page.getWidth() !== PAGE_W || page.getHeight() !== PAGE_H) {
     throw new AppError("Riquadro della firma cliente non disponibile.", 409, "CONTRACT_SIGNATURE_FIELD_INVALID");
   }
+  return { page, top };
+}
+
+const confirmationTime = (signedAt: Date) => new Intl.DateTimeFormat("it-IT", {
+  day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Rome",
+  hour: "2-digit", minute: "2-digit", second: "2-digit"
+}).format(signedAt);
+
+export async function fillCustomerInPersonField(pdf: PDFDocument, png: Buffer, signedAt: Date) {
+  const { page, top } = customerField(pdf, inPersonTop);
+  const { regular, bold } = await contractPdfFonts(pdf);
+  const image = await pdf.embedPng(png);
+  const size = image.scaleToFit(132, 43);
+  page.drawImage(image, {
+    x: clientX + (132 - size.width) / 2, y: top - 75 + (43 - size.height) / 2, ...size
+  });
+  page.drawText(confirmationTime(signedAt), {
+    x: MARGIN_X + 16, y: top - 53, font: regular, size: 10, color: hexToRgb("#1f3763")
+  });
+  page.drawText("Firmato in presenza", {
+    x: clientX, y: top - 92, font: bold, size: 8.5, color: hexToRgb("#116654")
+  });
+  page.node.delete(inPersonTop);
+}
+
+export async function fillCustomerOtpField(pdf: PDFDocument, signerName: string, signedAt: Date) {
+  const { page, top } = customerField(pdf, otpTop);
+  if (!signerName.trim()) throw new AppError("Firmatario mancante.", 409, "CONTRACT_SIGNATURE_FIELD_INVALID");
   const { regular, bold, validate } = await contractPdfFonts(pdf);
   validate(signerName);
   const ink = hexToRgb("#1f3763");
   const accent = hexToRgb("#116654");
-  const width = operatorX - clientX - 12;
+  // Leave clearance on both sides of the divider in the operator's column.
+  const width = operatorX - clientX - 28;
   let size = 10.5;
   let lines = wrapLines(signerName, width, bold, size);
   if (lines.length > 2) {
@@ -336,10 +352,7 @@ export async function fillCustomerOtpField(pdf: PDFDocument, signerName: string,
   }
   // Never clip an identity or let it run into the operator's field.
   if (lines.length > 3) lines = ["Nome completo in allegato"];
-  const localTime = new Intl.DateTimeFormat("it-IT", {
-    day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Rome",
-    hour: "2-digit", minute: "2-digit", second: "2-digit"
-  }).format(signedAt);
+  const localTime = confirmationTime(signedAt);
   page.drawText(localTime, { x: MARGIN_X + 16, y: top - 53, font: regular, size: 10, color: ink });
   lines.forEach((line, index) => {
     page.drawText(line, { x: clientX, y: top - 53 - 11 * index, font: bold, size, color: ink });
@@ -352,8 +365,11 @@ export async function fillCustomerOtpField(pdf: PDFDocument, signerName: string,
 }
 
 export const buildEnterpriseContractPdf = async (
-  input: EnterpriseContractPdfInput, { emailSigning = false }: { emailSigning?: boolean } = {}
+  input: EnterpriseContractPdfInput,
+  { emailSigning = false, inPersonSigning = false }: { emailSigning?: boolean; inPersonSigning?: boolean } = {}
 ): Promise<Buffer> => {
+  if (emailSigning && inPersonSigning) throw new AppError("Scegli una sola modalità di firma.", 409, "CONTRACT_SIGNATURE_FIELD_INVALID");
+  const digitalField = emailSigning || inPersonSigning;
   const requestedPrimary=sanitizeHex(input.branding?.brandPrimary,"#1f3763");
   const linear=(value:number)=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4;
   const components=[1,3,5].map(offset=>linear(parseInt(requestedPrimary.slice(offset,offset+2),16)/255));
@@ -364,8 +380,7 @@ export const buildEnterpriseContractPdf = async (
   const pdfDoc = await PDFDocument.create();
   const {regular:regularFont,bold:boldFont,validate}=await contractPdfFonts(pdfDoc);
   validate(input);
-  const headingFont=boldFont;
-  pdfDoc.setSubject(emailSigning ? EMAIL_CONTRACT_LAYOUT : CONTRACT_PDF_LAYOUT);
+  pdfDoc.setSubject(emailSigning ? EMAIL_CONTRACT_LAYOUT : inPersonSigning ? IN_PERSON_CONTRACT_LAYOUT : CONTRACT_PDF_LAYOUT);
 
   const companyName = asText(input.branding?.companyName, "Locatore da compilare");
   const companyAddress = asText(input.branding?.companyAddress, "Indirizzo da compilare");
@@ -373,322 +388,362 @@ export const buildEnterpriseContractPdf = async (
   const companyEmail = asText(input.branding?.companyEmail, "Email da compilare");
   const companyPhone = asText(input.branding?.companyPhone, "Telefono da compilare");
 
-  pdfDoc.setTitle(input.contract.title);pdfDoc.setAuthor(companyName);
-  const fitText=(text:string,width:number,font:PDFFont,size:number)=>{
-    if(font.widthOfTextAtSize(text,size)<=width)return text;
-    let value=text;while(value&&font.widthOfTextAtSize(value+"...",size)>width)value=value.slice(0,-1);return value+"...";
-  };
-  let fleetumMark: PDFImage | null = null;
-  const pages: PDFPage[] = [];
-  const addFooter = (page: PDFPage, pageNumber: number, totalPages: number) => {
-    page.drawLine({
-      start: { x: MARGIN_X, y: 38 },
-      end: { x: PAGE_W - MARGIN_X, y: 38 },
-      thickness: 0.6,
-      color: hexToRgb("#d2daea")
-    });
-    page.drawText(fitText(`${companyName} · ${companyVat}`,165,regularFont,7.5), {
-      x: MARGIN_X,
-      y: 24,
-      size: 7.5,
-      font: regularFont,
-      color: hexToRgb("#5c6e8f")
-    });
-    const pageLabel=`Contratto - pagina ${pageNumber} di ${totalPages}`;
-    page.drawText(pageLabel, {
-      x: PAGE_W - MARGIN_X - regularFont.widthOfTextAtSize(pageLabel,7.5),
-      y: 24,
-      size: 7.5,
-      font: regularFont,
-      color: hexToRgb("#5c6e8f")
-    });
-    const poweredBy = "Powered by Fleetum";
-    const poweredWidth = regularFont.widthOfTextAtSize(poweredBy, 7.2);
-    const poweredX = PAGE_W / 2 - poweredWidth / 2 - 12;
-    if (fleetumMark) {
-      const markH = 9;
-      const scaled = fleetumMark.scale(markH / fleetumMark.height);
-      page.drawImage(fleetumMark, {
-        x: poweredX - scaled.width - 4,
-        y: 21.2,
-        width: scaled.width,
-        height: scaled.height
-      });
-    }
-    page.drawText(poweredBy, {
-      x: poweredX,
-      y: 24,
-      size: 7.2,
-      font: regularFont,
-      color: hexToRgb("#526277")
-    });
-  };
-
-  let page = pdfDoc.addPage([PAGE_W, PAGE_H]);
-  pages.push(page);
-  const contentWidth = PAGE_W - MARGIN_X * 2;
-  let cursorY = PAGE_H - 160;
-  fleetumMark = await maybeEmbedFirstExistingImage(pdfDoc, [
+  pdfDoc.setTitle(input.contract.title);
+  pdfDoc.setAuthor(companyName);
+  const contentWidth = PAGE_W - 2 * MARGIN_X;
+  const right = PAGE_W - MARGIN_X;
+  const middle = PAGE_W / 2;
+  const gap = 24;
+  const primary = hexToRgb(primaryHex);
+  const accent = hexToRgb(accentHex);
+  const ink = hexToRgb("#131e30");
+  const cobalt = hexToRgb("#1148d6");
+  const snow = hexToRgb("#f8faff");
+  const muted = hexToRgb("#475c71");
+  const lineColor = hexToRgb("#c7d2dc");
+  const wash = hexToRgb("#eef3fc");
+  const fleetumMark = await maybeEmbedFirstExistingImage(pdfDoc, [
     "../frontend/public/brand/fleetum-favicon.png", "frontend/public/brand/fleetum-favicon.png", "../../frontend/public/brand/fleetum-favicon.png"
   ]);
   const signatureImage = await maybeEmbedStoredImage(pdfDoc, input.contract.signatureFilePath);
-  const companyLogo=await maybeEmbedStoredImage(pdfDoc,input.branding?.logoFilePath);
-  page.drawRectangle({x:0,y:PAGE_H-4,width:PAGE_W,height:4,color:hexToRgb(primaryHex)});
-  const logoWidth=companyLogo?82:0;
-  if(companyLogo){const scale=Math.min(70/companyLogo.width,42/companyLogo.height);page.drawImage(companyLogo,{x:MARGIN_X,y:PAGE_H-87,width:companyLogo.width*scale,height:companyLogo.height*scale});}
-  page.drawText(fitText(companyName,contentWidth-logoWidth,boldFont,14),{x:MARGIN_X+logoWidth,y:PAGE_H-59,size:14,font:boldFont,color:hexToRgb(primaryHex)});
-  page.drawText(fitText(`${companyAddress} · ${companyVat}`,contentWidth-logoWidth,regularFont,8.5),{x:MARGIN_X+logoWidth,y:PAGE_H-76,size:8.5,font:regularFont,color:hexToRgb("#546177")});
-  page.drawLine({start:{x:MARGIN_X,y:PAGE_H-100},end:{x:PAGE_W-MARGIN_X,y:PAGE_H-100},thickness:.7,color:hexToRgb("#d8e0e9")});
-  page.drawText("CONTRATTO DI NOLEGGIO",{x:MARGIN_X,y:PAGE_H-132,size:20,font:headingFont,color:hexToRgb(primaryHex)});
-  const signed=Boolean(input.contract.signedAt??input.booking.contractSignedAt);
-  const issued=Boolean(input.contract.issuedAt)||signed;
-  const state=signed?"Firma registrata":issued?(emailSigning?"Firma via OTP":"Da sottoscrivere"):"BOZZA - NON EMESSO";
-  // This is the business revision, not the retry/version number of a signing invitation.
-  const revision=`Revisione ${(input.contract.documentRevision??0)+1}`;
-  const titleLines=wrapLines(asText(input.contract.title,"Contratto di noleggio"),contentWidth,regularFont,10);
-  if(titleLines.length>12)throw new AppError('Il titolo del contratto è troppo lungo. Riducilo prima di generare il PDF.',422,'CONTRACT_PDF_TITLE_TOO_LONG');
-  for(const line of titleLines){page.drawText(line,{x:MARGIN_X,y:cursorY,size:10,font:regularFont,color:hexToRgb("#546177")});cursorY-=14;}
-  cursorY-=8;
-  for(const line of wrapLines(`Contratto ${asText(input.booking.code)} · ${revision} · ${state}${input.contract.templateVersion?` · Modello v${input.contract.templateVersion}`:""}`,contentWidth,boldFont,9)){
-    page.drawText(line,{x:MARGIN_X,y:cursorY,size:9,font:boldFont,color:hexToRgb(primaryHex)});cursorY-=13;
+  const companyLogo = await maybeEmbedStoredImage(pdfDoc, input.branding?.logoFilePath);
+  const signedAt = input.contract.signedAt ?? input.booking.contractSignedAt;
+  const issued = Boolean(input.contract.issuedAt || signedAt);
+  const state = signedAt ? "Firma registrata" : issued ? (emailSigning ? "Firma via OTP" : inPersonSigning ? "Firma in presenza" : "Da sottoscrivere") : "BOZZA - NON EMESSO";
+  const revision = "Revisione " + ((input.contract.documentRevision ?? 0) + 1);
+  const code = asText(input.booking.code);
+  const taxId = /^\d+$/.test(companyVat) ? "P.IVA " + companyVat : companyVat;
+  const plate = asText(input.booking.vehicle?.plate);
+  const titleLines = wrapLines(asText(input.contract.title, "Contratto di noleggio"), contentWidth, regularFont, 10);
+  if (titleLines.length > 12) {
+    throw new AppError("Il titolo del contratto è troppo lungo. Riducilo prima di generare il PDF.", 422, "CONTRACT_PDF_TITLE_TOO_LONG");
   }
-  if(input.contract.issuedAt){page.drawText(`Emesso il ${formatContractDateTime(input.contract.issuedAt)}`,{x:MARGIN_X,y:cursorY-2,size:8.5,font:regularFont,color:hexToRgb("#546177")});cursorY-=15;}
-  cursorY-=20;
 
-  const createContentPage = (title = "Contratto noleggio - continua") => {
+  let page = pdfDoc.addPage([PAGE_W, PAGE_H]);
+  let cursorY = PAGE_H - 36;
+  const text = (value: string, x: number, y: number, size = 10, font = regularFont, color = ink) =>
+    page.drawText(value, { x, y, size, font, color });
+  const flushRight = (value: string, x: number, y: number, size: number, font = regularFont, color = ink) =>
+    text(value, x - font.widthOfTextAtSize(value, size), y, size, font, color);
+  const rule = (x: number, y: number, endX: number, endY = y, color = lineColor, thickness = 0.6) =>
+    page.drawLine({ start: { x, y }, end: { x: endX, y: endY }, color, thickness });
+  const stripe = (height: number) => {
+    page.drawRectangle({ x: MARGIN_X, y: cursorY - height, width: contentWidth, height, color: wash });
+    rule(MARGIN_X + 1.4, cursorY, MARGIN_X + 1.4, cursorY - height, accent, 2.8);
+  };
+  // Only abbreviate running furniture. The body prints each full value.
+  const running = (value: string, width: number, size: number, font = regularFont) => {
+    if (font.widthOfTextAtSize(value, size) <= width) return value;
+    let prefix = "";
+    for (const char of value) {
+      if (font.widthOfTextAtSize(prefix + char + "…", size) > width) break;
+      prefix += char;
+    }
+    return prefix + "…";
+  };
+  const topRule = (y: number) => {
+    rule(MARGIN_X, y, right, y, primary, 1);
+    rule(MARGIN_X, y, MARGIN_X + 46, y, accent, 2.8);
+  };
+  const newPage = () => {
+    if (pdfDoc.getPageCount() >= 40) {
+      throw new AppError("Il contratto supera 40 pagine. Verifica le condizioni prima di emetterlo.", 422, "CONTRACT_PDF_TOO_MANY_PAGES");
+    }
     page = pdfDoc.addPage([PAGE_W, PAGE_H]);
-    pages.push(page);
-    if(pages.length>40)throw new AppError("Il contratto supera 40 pagine. Verifica le condizioni prima di emetterlo.",422,"CONTRACT_PDF_TOO_MANY_PAGES");
-    page.drawRectangle({ x: 0, y: PAGE_H - 46, width: PAGE_W, height: 46, color: hexToRgb("#f3f5f7") });
-    page.drawRectangle({ x: 0, y: PAGE_H - 48, width: PAGE_W, height: 2, color: hexToRgb(accentHex) });
-    page.drawText(title, {
-      x: MARGIN_X,
-      y: PAGE_H - 29,
-      size: 11.5,
-      font: boldFont,
-      color: hexToRgb(primaryHex)
+    const baseline = PAGE_H - 43;
+    text(running(companyName, 215, 11, boldFont), MARGIN_X, baseline, 11, boldFont, primary);
+    const ref = issued ? "Contratto " + code + "  /  " + plate + "  /  " + revision : state + "  /  " + code;
+    flushRight(running(ref, 282, 9), right, baseline, 9, regularFont, muted);
+    topRule(baseline - 13);
+    cursorY = baseline - 32;
+  };
+  const footers = () => {
+    // Shorten the running name first. Never print part of a tax identifier.
+    const suffix = " · " + taxId;
+    const nameWidth = 192 - regularFont.widthOfTextAtSize(suffix, 8);
+    const footerIdentity = nameWidth >= 28
+      ? running(companyName, nameWidth, 8) + suffix
+      : regularFont.widthOfTextAtSize(taxId, 8) <= 192
+        ? taxId
+        : running(companyName, 192, 8);
+    const pages = pdfDoc.getPages();
+    pages.forEach((current, i) => {
+      page = current;
+      rule(MARGIN_X, 41, right);
+      text(footerIdentity, MARGIN_X, 25, 8, regularFont, muted);
+      const poweredBy = "Powered by Fleetum";
+      const logoX = middle - regularFont.widthOfTextAtSize(poweredBy, 7.8) / 2;
+      if (fleetumMark) {
+        const size = fleetumMark.scaleToFit(11, 11);
+        page.drawImage(fleetumMark, { x: logoX - 10, y: 22.5, ...size });
+      }
+      text(poweredBy, logoX + 5, 25, 7.8, regularFont, muted);
+      flushRight("Contratto - pagina " + (i + 1) + " di " + pages.length, right, 25, 8.3, boldFont, primary);
     });
-    cursorY = PAGE_H - 74;
+  };
+  const reference = "Prenotazione " + code;
+  const fullReferenceInBody = boldFont.widthOfTextAtSize(reference, 12) > 210;
+  const letterhead = () => {
+    const logo = companyLogo?.scaleToFit(76, 33);
+    if (companyLogo && logo) {
+      page.drawImage(companyLogo, { x: MARGIN_X, y: cursorY - 16 - logo.height / 2, ...logo });
+    }
+    const offset = logo ? logo.width + 10 : 0;
+    text(running(companyName, 289 - offset, 15, boldFont), MARGIN_X + offset, cursorY - 14, 15, boldFont, primary);
+    text(running(taxId, 289 - offset, 9), MARGIN_X + offset, cursorY - 29, 9, regularFont, muted);
+    const versions = revision + (input.contract.templateVersion ? "   /   Modello v" + input.contract.templateVersion : "");
+    flushRight(running(reference, 210, 12, boldFont), right, cursorY - 14, 12, boldFont, primary);
+    flushRight(versions, right, cursorY - 29, 9, regularFont, muted);
+    topRule(cursorY - 39);
+    text("CONTRATTO DI NOLEGGIO", MARGIN_X, cursorY - 73, 24.5, boldFont, ink);
+    flushRight(state, right, cursorY - 71, 10.5, boldFont, issued ? cobalt : hexToRgb("#822d1f"));
+    const issue = input.contract.issuedAt ? "Emesso il " + formatContractDateTime(input.contract.issuedAt) : "";
+    const inline = titleLines.length === 1 && regularFont.widthOfTextAtSize(titleLines[0], 10) < contentWidth - 151;
+    cursorY -= 91;
+    if (issue && inline) flushRight(issue, right, cursorY, 9.2, regularFont, muted);
+    for (const line of [...titleLines, ...(!inline && issue ? [issue] : [])]) {
+      text(line, MARGIN_X, cursorY, 10, regularFont, muted);
+      cursorY -= 14;
+    }
+    cursorY -= 10;
   };
 
-  const ensureSpace = (neededHeight: number, continuationTitle?: string) => {
-    if (cursorY - neededHeight >= MARGIN_BOTTOM) return;
-    createContentPage(continuationTitle ?? "Contratto noleggio - continua");
+  // Measure each row before painting it. Repeat the section heading when an
+  // address, a table row or a condition continues on a subsequent sheet.
+  type Row = { height: number; paint: () => void };
+  const space = () => cursorY - MARGIN_BOTTOM;
+  const sheet = PAGE_H - 75 - MARGIN_BOTTOM;
+  const sum = (rows: { height: number }[]) => rows.reduce((height, row) => height + row.height, 0);
+  let sectionNumber = 0;
+  const headingHeight = 24;
+  const heading = (title: string, continued = false) => {
+    const y = cursorY - 11;
+    const label = title.toUpperCase() + (continued ? "  /  SEGUE" : "");
+    for (const offset of [2, 8]) rule(MARGIN_X + offset, y - 1, MARGIN_X + offset + 4, y + 9, cobalt, 3.2);
+    text(String(sectionNumber).padStart(2, "0"), MARGIN_X + 18, y, 10.3, boldFont, cobalt);
+    text(label, MARGIN_X + 39, y, 10.3, boldFont, ink);
+    const start = MARGIN_X + 50 + boldFont.widthOfTextAtSize(label, 10.3);
+    if (start < right) rule(start, y + 3.5, right, y + 3.5);
+    cursorY -= headingHeight;
   };
-
-  const drawSectionTitle = (title: string, subtitle?: string) => {
-    const subtitleLines = subtitle ? wrapLines(subtitle, contentWidth - 20, regularFont, 8.6) : [];
-    const requiredHeight = 30 + (subtitleLines.length > 0 ? subtitleLines.length * 10 + 10 : 0);
-    ensureSpace(requiredHeight + 6, title);
-    page.drawRectangle({
-      x: MARGIN_X,
-      y: cursorY - 22,
-      width: contentWidth,
-      height: 22,
-      color: hexToRgb("#f3f5f7")
+  const section = (title: string, rows: Row[], tableHead?: Row) => {
+    if (!rows.length) return;
+    const header = headingHeight + (tableHead?.height ?? 0);
+    const start = (continued: boolean) => {
+      heading(title, continued);
+      if (tableHead) {
+        tableHead.paint();
+        cursorY -= tableHead.height;
+      }
+    };
+    sectionNumber++;
+    const height = sum(rows);
+    if (space() < header + (height <= 170 ? height : rows[0].height)) newPage();
+    start(false);
+    rows.forEach(row => {
+      if (space() < row.height) {
+        newPage();
+        start(true);
+      }
+      row.paint();
+      cursorY -= row.height;
     });
-    page.drawText(title.toUpperCase(), {
-      x: MARGIN_X + 9,
-      y: cursorY - 15,
-      size: 9.2,
-      font: boldFont,
-      color: hexToRgb(primaryHex)
-    });
-    if (subtitleLines.length > 0) {
-      let subtitleY = cursorY - 34;
-      for (const line of subtitleLines) {
-        page.drawText(line, {
-          x: MARGIN_X + 2,
-          y: subtitleY,
-          size: 8.6,
-          font: regularFont,
-          color: hexToRgb("#546789")
+    cursorY -= 16;
+  };
+  type Cell = {
+    value: string; x: number; width: number; size?: number; font?: PDFFont;
+    color?: ReturnType<typeof hexToRgb>; alignEnd?: boolean;
+  };
+  const tableRow = (cells: Cell[], highlighted = false, padding = 5, leading = 12.5): Row[] => {
+    const columns = cells.map(({ value, font = regularFont, size = 9.7, ...options }) => ({
+      ...options, font, size, lines: wrapLines(asText(value), options.width, font, size)
+    }));
+    const rows: Row[] = [];
+    const length = Math.max(...columns.map(column => column.lines.length));
+    for (let offset = 0; offset < length; offset += 22) {
+      const count = Math.min(22, length - offset);
+      const height = count * leading + padding * 2;
+      rows.push({ height, paint() {
+        if (highlighted) stripe(height);
+        columns.forEach(({ lines, x, width, size, font, color, alignEnd }) => {
+          lines.slice(offset, offset + count).forEach((line, i) => {
+            const y = cursorY - padding - leading + 3 - i * leading;
+            if (alignEnd) flushRight(line, x + width, y, size, font, color);
+            else text(line, x, y, size, font, color);
+          });
         });
-        subtitleY -= 10;
-      }
+        rule(MARGIN_X, cursorY - height, right);
+      } });
     }
-    cursorY -= requiredHeight;
+    return rows;
   };
-
-  const drawPremiumSection = (title: string) => {
-    ensureSpace(86, title);
-    page.drawRectangle({
-      x: MARGIN_X,
-      y: cursorY - 24,
-      width: contentWidth,
-      height: 24,
-      color: hexToRgb("#f3f5f7")
-    });
-    page.drawRectangle({
-      x: MARGIN_X,
-      y: cursorY - 24,
-      width: 4,
-      height: 24,
-      color: hexToRgb(accentHex)
-    });
-    page.drawText(title.toUpperCase(), {
-      x: MARGIN_X + 13,
-      y: cursorY - 15,
-      size: 8.7,
-      font: boldFont,
-      color: hexToRgb(primaryHex)
-    });
-    cursorY -= 38;
-  };
-
-  const drawPremiumCard = (x: number, y: number, width: number, height: number, title?: string) => {
-    page.drawRectangle({
-      x,
-      y: y - height,
-      width,
-      height,
-      color: rgb(1, 1, 1),
-      borderColor: hexToRgb("#d8e0ee"),
-      borderWidth: 0.8
-    });
-    if (title) {
-      page.drawText(title.toUpperCase(), {
-        x: x + 12,
-        y: y - 18,
-        size: 7.6,
-        font: boldFont,
-        color: hexToRgb("#687893")
+  const detail = ({ label, value, emphasize }: InfoItem, labelWidth = 158) => tableRow([
+    { value: label, x: MARGIN_X, width: labelWidth - 10, font: boldFont, size: 9.1, color: muted },
+    { value, x: MARGIN_X + labelWidth, width: contentWidth - labelWidth, font: emphasize ? boldFont : regularFont }
+  ], false, 4);
+  const fields = (items: (InfoItem | undefined)[], size = 10, padding = 9): Row[] => {
+    const columns = 2;
+    const leading = size + 3;
+    const rows: Row[] = [];
+    for (let index = 0; index < items.length; index += columns) {
+      const batch = items.slice(index, index + columns);
+      const width = (contentWidth + gap) / batch.length - gap;
+      const cells = batch.map(item => {
+        const font = item?.emphasize ? boldFont : regularFont;
+        return { label: item?.label, font, lines: item ? wrapLines(asText(item.value), width, font, size) : [] };
       });
+      const length = Math.max(...cells.map(cell => cell.lines.length));
+      for (let offset = 0; offset < length; offset += 22) {
+        const count = Math.min(22, length - offset);
+        rows.push({ height: 13 + padding + count * leading, paint() {
+          cells.forEach(({ label, font, lines }, column) => {
+            if (!label || lines.length <= offset) return;
+            const x = MARGIN_X + column * (width + gap);
+            text(label, x, cursorY - 9, 8.7, boldFont, muted);
+            lines.slice(offset, offset + count).forEach((line, i) =>
+              text(line, x, cursorY - 13 - size - i * leading, size, font));
+          });
+        } });
+      }
     }
+    return rows;
   };
 
-  // Label/value grids retain every line, also when a single field spans pages.
-  const drawFieldRows = (title:string,rows:Array<Array<InfoItem|undefined>>) => {
-    const gap=14,width=(contentWidth-gap)/2;
-    for(const row of rows){
-      const metrics=row.map(item=>({item,labels:item?wrapLines(item.label.toUpperCase(),width-24,boldFont,7.5):[],values:item?wrapLines(asText(item.value),width-24,item.emphasize?boldFont:regularFont,10):[]}));
-      const lineCount=Math.max(1,...metrics.map(value=>value.values.length)),labelCount=Math.max(1,...metrics.map(value=>value.labels.length));
-      for(let start=0;start<lineCount;start+=30){
-        const count=Math.min(30,lineCount-start),height=19+labelCount*9+count*12;
-        ensureSpace(height+8,title+" - continua");
-        metrics.forEach(({item,labels,values},column)=>{if(!item)return;const x=MARGIN_X+column*(width+gap);
-          drawPremiumCard(x,cursorY,width,height);
-          labels.forEach((line,index)=>page.drawText(line,{x:x+12,y:cursorY-15-index*9,size:7.5,font:boldFont,color:hexToRgb("#687893")}));
-          values.slice(start,start+count).forEach((line,index)=>page.drawText(line,{x:x+12,y:cursorY-21-labelCount*9-index*12,size:10,font:item.emphasize?boldFont:regularFont,color:hexToRgb("#182338")}));
-        });cursorY-=height+8;
-      }
-    }cursorY-=7;
-  };
-  const firstFieldHeight=(items:Array<InfoItem|undefined>)=>{
-    const width=(contentWidth-14)/2-24;
-    const labelCount=Math.max(1,...items.map(item=>item?wrapLines(item.label.toUpperCase(),width,boldFont,7.5).length:0));
-    const valueCount=Math.min(30,Math.max(1,...items.map(item=>item?wrapLines(asText(item.value),width,item.emphasize?boldFont:regularFont,10).length:0)));
-    return 19+labelCount*9+valueCount*12;
-  };
-  const drawCompleteFields = (title:string,items:InfoItem[]) => {
-    ensureSpace(38+firstFieldHeight(items.slice(0,2))+8,title);drawPremiumSection(title);
-    const rows:Array<Array<InfoItem|undefined>>=[];for(let index=0;index<items.length;index+=2)rows.push(items.slice(index,index+2));
-    drawFieldRows(title,rows);
-  };
-  const drawPremiumParties = (leftTitle:string,leftItems:InfoItem[],rightTitle:string,rightItems:InfoItem[]) => {
-    ensureSpace(38+firstFieldHeight([leftItems[0],rightItems[0]])+8,"Parti contrattuali");drawPremiumSection("Parti contrattuali");
-    drawFieldRows("Parti contrattuali",Array.from({length:Math.max(leftItems.length,rightItems.length)},(_,index)=>[
-      leftItems[index]?{...leftItems[index],label:(index===0?leftTitle+" / ":"")+leftItems[index].label}:undefined,
-      rightItems[index]?{...rightItems[index],label:(index===0?rightTitle+" / ":"")+rightItems[index].label}:undefined
-    ]));
-  };
-  const drawPremiumVehiclePeriod = () => drawCompleteFields("Veicolo e periodo di noleggio",rentalDetails);
-  const drawPremiumEconomicTable = (items: Array<[string,string,string,boolean?]>) => {
-    // Fixed, non-overlapping columns; all descriptions and money values wrap independently.
-    const widths=[144,201,contentWidth-144-201],size=8.8;
-    const firstHeight=items.length?24+Math.min(30,Math.max(...items[0].slice(0,3).map((value,index)=>wrapLines(asText(String(value)),widths[index]-24,index===1?regularFont:boldFont,size).length)))*12:0;
-    ensureSpace(38+firstHeight+8,"Condizioni economiche");drawPremiumSection("Condizioni economiche");
-    for(const [label,description,value,important]of items){
-      const columns=[label,description,value].map((text,index)=>wrapLines(asText(text),widths[index]-24,index===1?regularFont:boldFont,size));
-      const total=Math.max(...columns.map(lines=>lines.length));
-      for(let offset=0;offset<total;offset+=30){
-        const count=Math.min(30,total-offset),height=24+count*12;
-        ensureSpace(height+8,"Condizioni economiche - continua");
-        drawPremiumCard(MARGIN_X,cursorY,contentWidth,height);
-        let x=MARGIN_X;
-        columns.forEach((lines,column)=>{lines.slice(offset,offset+count).forEach((line,index)=>page.drawText(line,{x:x+12,y:cursorY-21-index*12,size,font:column===1?regularFont:boldFont,color:hexToRgb(important?"#15563d":"#243656")}));x+=widths[column];});
-        cursorY-=height+5;
-      }
-    }cursorY-=15;
+  const highlights = (agreed: number | null | undefined, deposit: number | null): Row => {
+    const balance = input.booking.collections;
+    const due = !balance ? "Non disponibile" : balance.outstandingCents === null
+      ? "Da definire" : formatMoney(balance.outstandingCents / 100);
+    const amounts = [
+      ["Totale concordato", formatMoney(agreed)],
+      ["Residuo da incassare", due],
+      ["Cauzione separata", deposit === null ? "Da definire" : formatMoney(deposit / 100)]
+    ];
+    const width = contentWidth / 3;
+    const cells = amounts.map(([label, amount]) => {
+      const size = boldFont.widthOfTextAtSize(amount, 15) > width - 27 ? 11 : 15;
+      return { label, size, lines: wrapLines(amount, width - 27, boldFont, size) };
+    });
+    const height = 37 + 17 * Math.max(...cells.map(cell => cell.lines.length));
+    return { height, paint() {
+      page.drawRectangle({ x: MARGIN_X, y: cursorY - height, width: contentWidth, height, color: ink });
+      page.drawSvgPath(`M0 0 H${width + 11} L${width - 7} ${height} H0 Z`, {x:MARGIN_X, y:cursorY, color:cobalt});
+      cells.forEach(({ label, size, lines }, i) => {
+        const x = MARGIN_X + i * width;
+        if (i === 2) rule(x, cursorY - 11, x, cursorY - height + 11, hexToRgb("#627089"));
+        text(label, x + 14, cursorY - 17, 9.2, boldFont, snow);
+        lines.forEach((value, j) => text(value, x + 14, cursorY - 39 - j * 17, size, boldFont, snow));
+      });
+    } };
   };
 
-  const drawPremiumDeliverySummary = () => drawCompleteFields("Consegna e riconsegna",[
-    {label:"Stato veicolo e danni",value:"Da rilevare e documentare nel verbale di consegna e nel confronto alla riconsegna."},
-    {label:"Dotazioni e livelli",value:"Chiavi, documenti, accessori, carburante o carica effettivi da registrare nel verbale; nessuna dotazione è attestata da questo riepilogo."}
-  ]);
+  const economicTable = (prices: Array<[string, string, string, boolean?]>) => {
+    const x = MARGIN_X + 9;
+    const header: Row = { height: 20, paint() {
+      text("VOCE", x, cursorY - 11, 8.5, boldFont, muted);
+      text("DETTAGLIO", x + 142, cursorY - 11, 8.5, boldFont, muted);
+      flushRight("IMPORTO", right - 9, cursorY - 11, 8.5, boldFont, muted);
+      rule(MARGIN_X, cursorY - 20, right, cursorY - 20, primary, 0.9);
+    } };
+    const rows = prices.flatMap(([label, description, amount, important]) => tableRow([
+      { value: label, x, width: 134, font: boldFont, color: primary },
+      { value: description, x: x + 142, width: 222, size: 9.4 },
+      { value: amount, x: right - 127, width: 118, alignEnd: true, font: boldFont, color: primary, size: important ? 11.5 : 10 }
+    ], important));
+    section("Condizioni economiche", rows, header);
+  };
 
+  const delivery = [
+    { label: "Stato veicolo e danni", value: "Da rilevare e documentare nel verbale di consegna e nel confronto alla riconsegna." },
+    { label: "Dotazioni e livelli", value: "Chiavi, documenti, accessori, carburante o carica effettivi da registrare nel verbale. Nessuna dotazione è attestata da questo riepilogo." }
+  ];
+  const statement = emailSigning
+    ? "Il nome del firmatario e la data di sottoscrizione compaiono solo dopo la conferma del codice ricevuto via email. La registrazione della firma è allegata alla copia firmata."
+    : inPersonSigning
+    ? "Dopo la conferma la copia firmata riporta la firma tracciata dal cliente e la data di sottoscrizione. La registrazione della firma è allegata alla copia."
+    : signedAt
+    ? "Firma registrata il " + formatContractDateTime(signedAt) + "."
+    : "Spazi per la firma su carta. Se la firma è raccolta tramite Fleetum, la registrazione è allegata al documento dopo la conferma. Prima della conferma questo PDF non attesta alcuna firma.";
+  const notice = wrapLines(statement, contentWidth, regularFont, 9.3);
+  const signatureBlock = headingHeight + notice.length * 12 + 10 + signatureHeight;
   const drawSignatures = () => {
-    const signedAt = input.contract.signedAt ?? input.booking.contractSignedAt;
-    const signedDateLabel = signedAt ? formatDate(signedAt) : "Da compilare alla sottoscrizione";
-    const statement = emailSigning
-      ? "Il nome del firmatario e la data di sottoscrizione compaiono solo dopo la conferma del codice ricevuto via email. La registrazione della firma è allegata alla copia firmata."
-      : signedAt
-      ? `Firma registrata il ${formatContractDateTime(signedAt)}.`
-      : "Spazi per la firma su carta. Se la firma è raccolta tramite Fleetum, la registrazione è allegata al documento dopo la conferma; prima della conferma questo PDF non attesta alcuna firma.";
-    const statementLines = wrapLines(statement, contentWidth, regularFont, 9);
-    ensureSpace(34+statementLines.length*11+6+126,"Sottoscrizione");
-    drawSectionTitle("Sottoscrizione");
-    for (const line of statementLines) {
-      ensureSpace(12, "Sottoscrizione");
-      page.drawText(line, {
-        x: MARGIN_X,
-        y: cursorY,
-        size: 9,
-        font: regularFont,
-        color: hexToRgb("#364c72")
-      });
-      cursorY -= 11;
+    if (space() < signatureBlock) newPage();
+    // Give the signature area a stable position at the bottom of the last sheet.
+    cursorY = MARGIN_BOTTOM + signatureBlock;
+    sectionNumber++;
+    heading("Sottoscrizione");
+    for (const line of notice) {
+      text(line, MARGIN_X, cursorY - 9, 9.3, regularFont, muted);
+      cursorY -= 12;
     }
-    cursorY -= 6;
-    ensureSpace(126, "Sottoscrizione");
-    const cardTopY = cursorY;
-    const cardHeight = signatureHeight;
+    const top = cursorY - 10;
+    const dateX = MARGIN_X + 16;
     page.drawRectangle({
-      x: MARGIN_X,
-      y: cardTopY - cardHeight,
-      width: contentWidth,
-      height: cardHeight,
-      color: rgb(1, 1, 1),
-      borderColor: hexToRgb("#d8e0ee"),
-      borderWidth: 0.8
+      x: MARGIN_X, y: top - signatureHeight, width: contentWidth, height: signatureHeight,
+      borderColor: lineColor, borderWidth: 0.8
     });
-    const leftX = MARGIN_X;
-    page.drawText(emailSigning ? "Data e ora della firma (Italia)" : "Luogo e data", { x: leftX + 16, y: cardTopY - 32, size: 8.4, font: boldFont, color: hexToRgb("#546988") });
-    if (!emailSigning) page.drawText(fitText(signedDateLabel,195,regularFont,8.4), {
-      x: leftX + 16,
-      y: cardTopY - 55,
-      size: 8.4,
-      font: regularFont,
-      color: hexToRgb("#3f5478")
-    });
-    page.drawText("Firma cliente", { x: clientX, y: cardTopY - 32, size: 8.4, font: boldFont, color: hexToRgb("#546988") });
-    if (emailSigning) {
-      // Pagination depends on the terms. Store the measured position in the frozen PDF.
-      page.node.set(otpTop, PDFNumber.of(cardTopY));
-    } else if (signatureImage) {
-      const targetHeight = 36;
-      const scaled = signatureImage.scale(targetHeight / signatureImage.height);
-      const maxWidth = 138;
-      const drawWidth = Math.min(maxWidth, scaled.width);
-      const drawHeight = (scaled.height * drawWidth) / scaled.width;
-      page.drawImage(signatureImage, {
-        x: clientX + (maxWidth - drawWidth) / 2,
-        y: cardTopY - 75,
-        width: drawWidth,
-        height: drawHeight
-      });
+    rule(clientX - 16, top, clientX - 16, top - signatureHeight);
+    rule(operatorX - 16, top, operatorX - 16, top - signatureHeight);
+    text(digitalField ? "Data e ora della firma (Italia)" : "Luogo e data", dateX, top - 22, 9.5, boldFont, primary);
+    text("Firma cliente", clientX, top - 22, 9.5, boldFont, primary);
+    text("Firma operatore", operatorX, top - 22, 9.5, boldFont, primary);
+    rule(operatorX, top - 87, right - 14, top - 87, muted);
+    if (digitalField) {
+      // The confirmation service fills this reserved rectangle on the frozen PDF.
+      page.node.set(emailSigning ? otpTop : inPersonTop, PDFNumber.of(top));
     } else {
-      page.drawText("____________________", {
-        x: clientX + 10,
-        y: cardTopY - 64,
-        size: 8.2,
-        font: regularFont,
-        color: hexToRgb("#526277")
-      });
+      if (signedAt) text(formatDate(signedAt), dateX, top - 55, 10);
+      rule(dateX, top - 87, clientX - 30, top - 87, muted);
+      if (signatureImage) {
+        const size = signatureImage.scaleToFit(132, 46);
+        page.drawImage(signatureImage, { x: clientX + (132 - size.width) / 2, y: top - 80, ...size });
+      }
+      rule(clientX, top - 87, operatorX - 30, top - 87, muted);
     }
-    page.drawText("Firma operatore", { x: operatorX, y: cardTopY - 32, size: 8.4, font: boldFont, color: hexToRgb("#546988") });
-    page.drawText("____________",{x:operatorX,y:cardTopY-64,size:8.2,font:regularFont,color:hexToRgb("#526277")});
-    cursorY -= cardHeight + 12;
+  };
+
+  const clauses = () => {
+    const title = "Condizioni contrattuali integrali";
+    const size = 10;
+    const leading = input.contract.content.length > 6000 ? 14.1 : 13;
+    const intro = headingHeight + 18;
+    const paragraphs = normalizeMultiline(input.contract.content).trim().split("\n").map(line => {
+      const isHeading = line.length < 82 &&
+        /^(?:\d+[.)]\s|[Aa][Rr][Tt]\.\s*\d+|[A-ZÀ-Ü ]{4,}$)/u.test(line.trim()) &&
+        !/[.!?]$/.test(line.trim());
+      const font = isHeading ? boldFont : regularFont;
+      const lines = line.trim() ? wrapLines(line, contentWidth, font, size) : [];
+      const after = isHeading ? 1.5 : 3.5;
+      return { lines, font, height: lines.length * leading + after, after, isHeading };
+    });
+    let remaining = sum(paragraphs);
+    const closing = signatureBlock + 12;
+    const withSignatures = intro + remaining + closing;
+    if ((remaining > sheet && space() < 245) || space() < intro + Math.min(leading * 7, remaining) ||
+        (space() < withSignatures && withSignatures <= sheet)) newPage();
+    sectionNumber++;
+    heading(title);
+    text("Testo integrale predisposto dal locatore e incluso nel documento da sottoscrivere.", MARGIN_X, cursorY - 8, 9.2, regularFont, muted);
+    cursorY -= 18;
+    const next = () => { newPage(); heading(title, true); };
+    for (const [index, paragraph] of paragraphs.entries()) {
+      const { lines, font, height, after, isHeading } = paragraph;
+      // Keep short articles intact, and carry the last article with the signatures.
+      const following = isHeading ? (paragraphs[index + 1]?.height ?? 0) : 0;
+      const keep = Math.min(height + following, leading * 7);
+      if (lines.length && (space() < keep ||
+          (remaining <= 150 && space() < remaining + closing))) next();
+      for (let i = 0; i < lines.length; i++) {
+        const rest = lines.length - i;
+        if (space() < Math.min(3, rest) * leading ||
+            (rest === 4 && remaining <= 5 * leading && space() < remaining + closing)) next();
+        text(lines[i], MARGIN_X, cursorY - size, size, font, isHeading ? primary : ink);
+        cursorY -= leading;
+        remaining -= leading;
+      }
+      cursorY -= after;
+      remaining -= after;
+    }
+    cursorY -= 12;
   };
 
   const companyCustomer = isCorporateCustomer(input.booking);
@@ -700,16 +755,16 @@ export const buildEnterpriseContractPdf = async (
   const snapshot = input.booking.pricingSnapshot;
 
   const partyLessor: InfoItem[] = [
-    { label: "Societa", value: companyName },
+    { label: "LOCATORE", value: companyName, emphasize: true },
     { label: "Sede", value: companyAddress },
-    { label: "P.IVA", value: companyVat },
+    { label: "Dati fiscali", value: taxId },
     { label: "Email", value: companyEmail },
     { label: "Telefono", value: companyPhone }
   ];
 
   const partyCustomer: InfoItem[] = companyCustomer
     ? [
-        { label: "Ragione sociale", value: asText(input.booking.customer?.companyName, input.booking.customerName) },
+        { label: "INTESTATARIO · PERSONA GIURIDICA", value: asText(input.booking.customer?.companyName, input.booking.customerName), emphasize: true },
         {
           label: "Partita IVA / CF",
           value: `${asText(input.booking.customer?.companyVatNumber)} / ${asText(input.booking.customer?.companyTaxCode)}`
@@ -722,12 +777,12 @@ export const buildEnterpriseContractPdf = async (
         }
       ]
     : [
-        { label: "Nominativo", value: fullCustomerName(input.booking) },
+        { label: "INTESTATARIO · PERSONA FISICA", value: fullCustomerName(input.booking), emphasize: true },
         { label: "Codice fiscale", value: asText(input.booking.customer?.taxCode) },
-        { label: "Data e luogo nascita", value: `${formatDate(input.booking.customer?.dateOfBirth)} · ${asText(input.booking.customer?.placeOfBirth)}` },
+        { label: "Data e luogo di nascita", value: `${formatDate(input.booking.customer?.dateOfBirth)} · ${asText(input.booking.customer?.placeOfBirth)}` },
         { label: "Residenza", value: asText(input.booking.customer?.residenceAddress) },
         {
-          label: "Documento identita",
+          label: "Documento d’identità",
           value: `${asText(input.booking.customer?.documentType)} ${asText(input.booking.customer?.documentNumber)} · scad. ${formatDate(input.booking.customer?.documentExpiresAt)}`
         },
         {
@@ -736,39 +791,17 @@ export const buildEnterpriseContractPdf = async (
         }
       ];
 
-  const driverItems: InfoItem[] = input.contract.drivers?.length?input.contract.drivers.flatMap((driver,index)=>[
-    {label:index===0?"Conducente principale":"Conducente aggiuntivo",value:[driver.firstName,driver.lastName].filter(Boolean).join(" ")},
+  const driverGroups: InfoItem[][] = input.contract.drivers?.length ? input.contract.drivers.map((driver, index) => [
+    {label:index===0?"Conducente principale":"Conducente aggiuntivo",value:[driver.firstName,driver.lastName].filter(Boolean).join(" "),emphasize:true},
     {label:"Identità e residenza",value:compactJoin(driver.taxCode,formatDate(driver.dateOfBirth),driver.placeOfBirth,driver.residenceAddress)},
     {label:"Documento",value:compactJoin(driver.documentType,driver.documentNumber,`scadenza ${formatDate(driver.documentExpiresAt)}`)},
     {label:"Patente",value:compactJoin(driver.drivingLicenseNumber,`categoria ${asText(driver.drivingLicenseCategory)}`,`scadenza ${formatDate(driver.drivingLicenseExpiresAt)}`)}
-  ]):[{label:"Conducente principale",value:"Da designare nelle condizioni specifiche. L’intestatario e il legale rappresentante non sono automaticamente autorizzati alla guida."}];
-
-  const rentalDetails: InfoItem[] = [
-    { label: "Codice prenotazione", value: asText(input.booking.code), emphasize: true },
-    {
-      label: "Veicolo",
-      value: `${asText(input.booking.vehicle?.brand)} ${asText(input.booking.vehicle?.model)} (${asText(input.booking.vehicle?.plate)})`
-    },
-    { label: "Ritiro", value: `${formatContractDateTime(input.booking.pickupAt)} · ${asText(input.booking.pickupLocation)}` },
-    { label: "Rientro", value: `${formatContractDateTime(input.booking.returnAt)} · ${asText(input.booking.returnLocation)}` },
-    { label: "Durata stimata", value: rentalDurationText(input.booking.pickupAt, input.booking.returnAt) },
-    {
-      label: "Km uscita / rientro / percorsi",
-      value: `${formatNumber(input.booking.pickupKm)} / ${formatNumber(input.booking.returnKm)} / ${formatNumber(traveledKm)}`
-    }
-  ];
+  ]) : [[{
+    label: "Conducente principale",
+    value: "Da designare nelle condizioni specifiche. L’intestatario e il legale rappresentante non sono automaticamente autorizzati alla guida."
+  }]];
 
   const agreement=input.booking.priceAgreement as {listCents:number;discountCents:number;agreedCents:number;reason:string}|undefined;
-  drawPremiumParties(
-    "Locatore",
-    partyLessor,
-    companyCustomer ? "Intestatario giuridico" : "Intestatario persona fisica",
-    partyCustomer
-  );
-
-  drawCompleteFields("Conducenti autorizzati",driverItems);
-  drawPremiumVehiclePeriod();
-
   const agreed=input.booking.finalTotal??input.booking.expectedTotal;
   const cents=(value:number|null|undefined)=>typeof value==="number"&&Number.isFinite(value)?Math.round(value*100):null;
   if(agreement&&(![agreement.listCents,agreement.discountCents,agreement.agreedCents].every(value=>Number.isSafeInteger(value)&&value>=0)||agreement.listCents-agreement.discountCents!==agreement.agreedCents||cents(agreed)!==agreement.agreedCents))throw new AppError("Prezzo concordato e sconto non sono coerenti. Verifica il riepilogo economico prima di emettere il contratto.",422,"CONTRACT_PRICE_INCONSISTENT");
@@ -791,53 +824,137 @@ export const buildEnterpriseContractPdf = async (
   ] as Array<[string,string,string]>:[
     ["Dettaglio IVA","non disponibile per questo importo concordato. Verificare il documento fiscale; nessuna aliquota è ricostruita automaticamente.","-"]
   ] as Array<[string,string,string]>));
-  drawPremiumEconomicTable(prices);
-  if(input.booking.collections){
-    const balance=input.booking.collections;
-    drawCompleteFields("Pagamenti del noleggio - fotografia alla preparazione",[
-      {label:"Incassi netti registrati",value:formatMoney(balance.receivedCents/100)},
-      {label:"Residuo da incassare",value:balance.outstandingCents===null?"Importo da definire":formatMoney(balance.outstandingCents/100)},
-      {label:"Credito del cliente",value:formatMoney(balance.creditCents/100)},
-      {label:"Dati rilevati il",value:formatContractDateTime(balance.recordedAt)},
-      {label:"Ambito",value:"Solo movimenti registrati per il canone di questa prenotazione, al netto di rimborsi e storni. Cauzione e preautorizzazioni non costituiscono pagamento. I movimenti successivi restano nel registro e non modificano questo documento."}
-    ]);
-  }else drawCompleteFields("Pagamenti del noleggio",[{label:"Incassi",value:"Registro incassi non incluso in questa copia. Il totale concordato non attesta l’avvenuto pagamento."}]);
-  drawCompleteFields("Chilometri concordati",[
-    {label:"Chilometri inclusi",value:formatNumber(snapshot?.includedKmTotal)},
-    {label:"Extra chilometrici",value:compactJoin(snapshot?.extraKmPolicyName,snapshot?.notes)||"Condizioni da definire"}
+
+  const rentalTerms = rentalTermsSchema.safeParse(input.contract.rentalTerms);
+  const terms = rentalTerms.success ? rentalTerms.data : null;
+  letterhead();
+  const vehicle = [input.booking.vehicle?.brand, input.booking.vehicle?.model].filter(Boolean).join(" ");
+  // Draft previews need not create fictitious rental conditions. Missing
+  // historical fields remain text-only. Only catalogue ids can form paths.
+  const mode = input.contract.rentalTerms === null && input.contract.corsaDraftAuto
+    ? "auto-v1" : terms?.corsaBodyStyle;
+  const currentVehicle = input.booking.vehicle;
+  const body = mode === "auto-v1"
+    ? lookupCorsa(currentVehicle?.brand, currentVehicle?.model).style
+    : terms?.corsaVehicleKey && terms.corsaVehicleKey !== input.contract.corsaVehicleKey ? null : mode;
+  let outline: PDFImage | null = null;
+  if (body && body !== "none") {
+    try {
+      outline = await pdfDoc.embedPng(await fs.readFile(new URL(`../../../assets/corsa/${body}.png`, import.meta.url)));
+    } catch { /* Without a drawing, use the complete text-only identity. */ }
+  }
+  const vehicleRows = () : Row[] => {
+    const name = asText(vehicle);
+    const lines = wrapLines(name, 225, boldFont, 16);
+    if (!outline || !body || body === "none" || lines.length > 2 || boldFont.widthOfTextAtSize(plate, 13) > 225) {
+      return fields([{label:"VEICOLO",value:name,emphasize:true},{label:"TARGA",value:plate,emphasize:true}],13.5,6);
+    }
+    const image = outline;
+    const size = image.scaleToFit(243, 93);
+    return [{height:115, paint(){
+      page.drawRectangle({x:MARGIN_X, y:cursorY-105, width:contentWidth, height:105, color:wash});
+      for (const [offset, width] of [[238,10],[252,4]]) {
+        page.drawSvgPath(`M36 0 h${width} l-36 105 h-${width} Z`, {x:MARGIN_X+offset,y:cursorY,color:hexToRgb("#dfe9fd")});
+      }
+      text("VEICOLO",MARGIN_X+14,cursorY-17,8.5,boldFont,muted);
+      lines.forEach((line,i)=>text(line,MARGIN_X+14,cursorY-37-18*i,16,boldFont,ink));
+      text("TARGA",MARGIN_X+14,cursorY-74,8.5,boldFont,muted);
+      text(plate,MARGIN_X+14,cursorY-91,13,boldFont,ink);
+      page.drawImage(image,{x:right-size.width-11,y:cursorY-92,...size});
+      flushRight("Sagoma indicativa · " + corsaStyles[body] + "  /  " + corsaEdition,right-14,cursorY-99,7.6,regularFont,muted);
+    }}];
+  };
+  section("Veicolo e periodo di noleggio", [
+    ...vehicleRows(),
+    ...fields([
+      { label: "RITIRO", value: formatContractDateTime(input.booking.pickupAt) + " · " + asText(input.booking.pickupLocation), emphasize: true },
+      { label: "RIENTRO", value: formatContractDateTime(input.booking.returnAt) + " · " + asText(input.booking.returnLocation), emphasize: true }
+    ], 11, 4),
+    ...fields([
+      { label: "Durata stimata", value: rentalDurationText(input.booking.pickupAt, input.booking.returnAt) },
+      { label: "Km uscita / rientro / percorsi", value: [input.booking.pickupKm, input.booking.returnKm, traveledKm].map(km => formatNumber(km)).join(" / ") }
+    ],9.5,5),
+    highlights(agreed, terms?.depositCents ?? null),
+    ...(fullReferenceInBody ? fields([{ label: "Codice prenotazione", value: code }]) : [])
   ]);
 
-  const rentalTerms=rentalTermsSchema.safeParse(input.contract.rentalTerms);
-  if(rentalTerms.success){
-    const terms=rentalTerms.data;
-    drawCompleteFields("Condizioni specifiche concordate",Object.entries(rentalTermLabels).map(([key,label])=>{
-      const value=terms[key as keyof typeof rentalTermLabels];
-      return{label,value:value===null||value===""?"DA DEFINIRE":typeof value==="number"?(value===0?"Non prevista (0,00 EUR)":formatMoney(value/100)):value};
-    }));
-    if(terms.annexes.length)drawCompleteFields("Documenti richiamati",[{label:"Elenco documenti previsti",value:terms.annexes.join("; ")+". La loro consegna e sottoscrizione vanno verificate separatamente; questo elenco non incorpora file nel PDF."}]);
-  }else drawCompleteFields("Condizioni specifiche",[{label:"Bozza da completare",value:"Conducente, cauzione, franchigie, coperture e regole operative devono essere completati prima dell’invito alla firma."}]);
-
-  drawPremiumDeliverySummary();
-  // A complete delivery section may leave ample space: keep short terms on that
-  // page instead of forcing a nearly empty page before the contractual text.
-  ensureSpace(190,"Condizioni contrattuali - continua");
-  cursorY-=10;
-  drawSectionTitle("Condizioni contrattuali integrali","Testo integrale predisposto dal locatore e incluso nel documento da sottoscrivere.");
-  // Paginate every line, including long clauses; never truncate agreed text.
-  for(const paragraph of normalizeMultiline(input.contract.content).split("\n")) {
-    if(!paragraph.trim()){cursorY-=8;continue;}
-    for(const line of wrapLines(paragraph,contentWidth-12,regularFont,10.5)) {
-      ensureSpace(16,"Condizioni contrattuali - continua");
-      page.drawText(line,{x:MARGIN_X+4,y:cursorY-2,size:10.5,font:regularFont,color:hexToRgb("#243656")});
-      cursorY-=16;
-    }
-    cursorY-=5;
+  // Keep the renter in the right column, including fields without a lessor counterpart.
+  const parties = partyCustomer.flatMap((item, index) =>
+    fields([partyLessor[index], item], 9.6, index === 0 ? 6 : 3));
+  section("Parti contrattuali", parties);
+  // A driver and their credentials stay together unless they exceed one sheet.
+  const drivers: Row[] = [];
+  for (const driver of driverGroups) {
+    const records = driver.flatMap(item => detail(item, 120));
+    const height = sum(records);
+    if (height + headingHeight > sheet) drivers.push(...records);
+    else drivers.push({ height, paint() {
+      const start = cursorY;
+      for (const row of records) {
+        row.paint();
+        cursorY -= row.height;
+      }
+      cursorY = start;
+    } });
   }
-  cursorY-=14;
-  drawSignatures();
+  section("Conducenti autorizzati", drivers);
 
-  const totalPages = pages.length;
-  pages.forEach((entry, index) => addFooter(entry, index + 1, totalPages));
+  // Keep the price, the recorded movements and the guarantees visually distinct.
+  if (pdfDoc.getPageCount() === 1 || space() < 235) newPage();
+  economicTable(prices);
+  const balance = input.booking.collections;
+  if (balance) {
+    section("Pagamenti del noleggio", fields([
+      { label: "Incassi netti registrati", value: formatMoney(balance.receivedCents / 100), emphasize: true },
+      { label: "Residuo da incassare", value: balance.outstandingCents === null ? "Importo da definire" : formatMoney(balance.outstandingCents / 100), emphasize: true },
+      { label: "Credito del cliente", value: formatMoney(balance.creditCents / 100) },
+      { label: "Dati rilevati il", value: formatContractDateTime(balance.recordedAt) },
+      { label: "Ambito", value: "Solo movimenti registrati per il canone di questa prenotazione, al netto di rimborsi e storni. Cauzione e preautorizzazioni non costituiscono pagamento. I movimenti successivi restano nel registro e non modificano questo documento." }
+    ]));
+  } else {
+    section("Pagamenti del noleggio", fields([
+      { label: "Incassi", value: "Registro incassi non incluso in questa copia. Il totale concordato non attesta l’avvenuto pagamento." }
+    ]));
+  }
+  section("Chilometri concordati", fields([
+    { label: "Chilometri inclusi", value: formatNumber(snapshot?.includedKmTotal) },
+    { label: "Extra chilometrici", value: compactJoin(snapshot?.extraKmPolicyName, snapshot?.notes) || "Condizioni da definire" }
+  ]));
+  if (terms) {
+    const conditions = Object.entries(rentalTermLabels).map(([key, label]) => {
+      const value = terms[key as keyof typeof rentalTermLabels];
+      return {
+        label,
+        value: value === null || value === "" ? "DA DEFINIRE"
+          : typeof value === "number" ? (value === 0 ? "Non prevista (0,00 EUR)" : formatMoney(value / 100)) : value,
+        emphasize: typeof value === "number"
+      };
+    });
+    section("Condizioni specifiche concordate", conditions.flatMap(item => detail(item)));
+  } else {
+    section("Condizioni specifiche", fields([
+      { label: "Bozza da completare", value: "Conducente, cauzione, franchigie, coperture e regole operative devono essere completati prima dell’invito alla firma." }
+    ]));
+  }
+
+  const documents = terms?.annexes.length ? [
+    ...terms.annexes.flatMap((name, i) => detail({label:"Rif. " + String(i+1).padStart(2,"0"),value:name}, 56)),
+    ...fields([{label:"Elenco documenti previsti",value:"La consegna e la sottoscrizione vanno verificate separatamente. Questo elenco non incorpora file nel PDF."}],9.4,4)
+  ] : [];
+  const handover = fields(delivery);
+  const handoverHeight = headingHeight + sum(handover) + 16;
+  const documentsHeight = documents.length ? headingHeight + sum(documents) + 16 : 0;
+  // Keep the list with the handover when both fit. Long agreements can begin
+  // on their own sheet instead of reserving unused space here for signatures.
+  const shortClosing = input.contract.content.length < 600 ? 115 + signatureBlock : 0;
+  const combined = documentsHeight + handoverHeight + shortClosing;
+  if (combined <= sheet && space() < combined) newPage();
+  if (documents.length) section("Documenti richiamati", documents);
+  if (space() < handoverHeight + shortClosing) newPage();
+  section("Consegna e riconsegna", handover);
+  clauses();
+  drawSignatures();
+  footers();
 
   const bytes = await pdfDoc.save();
   return Buffer.from(bytes);

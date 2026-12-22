@@ -33,6 +33,7 @@ COPY packages/commercial-plan-catalog/package.json packages/commercial-plan-cata
 RUN npm ci --workspace frontend --workspace website
 
 COPY frontend frontend
+COPY backend/assets/corsa backend/assets/corsa
 COPY website website
 COPY packages/commercial-plan-catalog packages/commercial-plan-catalog
 
