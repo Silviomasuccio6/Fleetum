@@ -444,6 +444,31 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
     assert.equal((await login(target)).response.status, 200);
   });
 
+  it("deactivating an already inactive tenant revokes legacy sessions without duplicating a status change", async () => {
+    const platform = await platformSession();
+    const previous = (await login(target)).browser;
+    const independent = (await login(other)).browser;
+    const tenantId = target.tenantId;
+    const status = (isActive: boolean) => platform.request("/tenants/" + tenantId + "/status", "PATCH", { isActive }, false, true);
+    // Simulate a company suspended before the session-revocation change.
+    await prisma.tenant.update({ where: { id: tenantId }, data: { isActive: false } });
+    const open = () => prisma.refreshSession.count({ where: { tenantId, revokedAt: null } });
+    assert.equal(await open(), 1);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await status(false);
+      assert.equal(result.status, 200);
+      assert.equal(result.body.updated, false);
+      assert.equal(await open(), 0);
+    }
+    assert.equal(await prisma.auditLog.count({ where: { tenantId, action: "PLATFORM_TENANT_STATUS_CHANGED" } }), 0);
+    assert.equal((await status(true)).status, 200);
+    assert.equal((await previous.request("/auth/refresh", "POST", {})).status, 401);
+    const fresh = (await login(target)).browser;
+    assert.equal((await status(true)).body.updated, false);
+    assert.equal((await fresh.request("/auth/me")).status, 200);
+    assert.equal((await independent.request("/auth/me")).status, 200);
+  });
+
   it("serializes manual renewal by company and reference, with a single audit trail", async () => {
     const platform = await platformSession();
     const expiry = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 0, 5, 12));

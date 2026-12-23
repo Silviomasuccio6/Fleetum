@@ -118,6 +118,7 @@ type ConfirmState = {
   tenantName: string;
   action: QuickAction;
   renewalReference?: string;
+  renewalError?: string;
   title: string;
   description: string;
 } | null;
@@ -635,6 +636,9 @@ export const PlatformAdminPage = () => {
 
       try {
         const result = await platformAdminUseCases.quickAction(tenantId, action, renewalReference);
+        if (renewalReference !== undefined) {
+          setConfirmState((current) => current?.tenantId === tenantId && current.action === action ? null : current);
+        }
         const message = result?.repeated ? "Rinnovo già registrato. Scadenza invariata." : `${actionLabels[action]} completata`;
         setRowFeedback((old) => ({ ...old, [tenantId]: { type: "success", message } }));
         snackbar.success(message);
@@ -642,6 +646,11 @@ export const PlatformAdminPage = () => {
       } catch (err) {
         if (handlePlatformAuthError(err)) return;
         const message = (err as Error).message;
+        if (renewalReference !== undefined) {
+          setConfirmState((current) => current?.tenantId === tenantId && current.action === action
+            ? { ...current, renewalError: message || "Esito non disponibile. Riprova con lo stesso riferimento." }
+            : current);
+        }
         setRowFeedback((old) => ({ ...old, [tenantId]: { type: "error", message } }));
         setOperationError(message);
         snackbar.error(message);
@@ -2944,7 +2953,9 @@ export const PlatformAdminPage = () => {
       ) : null}
 
       {confirmState ? (
-        <PlatformDialog label="Conferma operazione" onDismiss={() => { setPlanConfirmState(null); setConfirmState(null); }}>
+        <PlatformDialog label="Conferma operazione" onDismiss={() => {
+          if (confirmState.renewalReference === undefined || !rowLoading[confirmState.tenantId]) setConfirmState(null);
+        }}>
             <h3 className="text-lg font-semibold">{confirmState.title}</h3>
             <p className="mt-2 text-sm text-muted-foreground">
               Cliente: <span className="font-medium text-foreground">{confirmState.tenantName}</span>
@@ -2956,15 +2967,21 @@ export const PlatformAdminPage = () => {
                 <Input
                   id="renewal-reference" autoComplete="off" maxLength={64} required
                   value={confirmState.renewalReference} aria-describedby="renewal-format"
-                  onChange={(event) => setConfirmState({ ...confirmState, renewalReference: event.target.value })}
+                  readOnly={!!rowLoading[confirmState.tenantId]}
+                  onChange={(event) => setConfirmState({ ...confirmState, renewalReference: event.target.value, renewalError: undefined })}
                 />
                 <p id="renewal-format" className="text-sm text-muted-foreground">
                   Da 3 a 64 caratteri. Inizia con una lettera o un numero. Sono ammessi anche punto, trattino, barra e trattino basso.
                 </p>
+                {rowLoading[confirmState.tenantId] ? (
+                  <p role="status">Rinnovo in corso…</p>
+                ) : confirmState.renewalError ? (
+                  <p role="alert" className="satin-error">{confirmState.renewalError}</p>
+                ) : null}
               </div>
             ) : null}
             <div className="mt-5 flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setConfirmState(null)}>
+              <Button variant="outline" disabled={!!rowLoading[confirmState.tenantId]} onClick={() => setConfirmState(null)}>
                 Annulla
               </Button>
               <Button
@@ -2973,7 +2990,7 @@ export const PlatformAdminPage = () => {
                   !/^[A-Za-z0-9][A-Za-z0-9._/-]{2,63}$/.test(confirmState.renewalReference.trim()))}
                 onClick={() => {
                   const value = confirmState;
-                  setConfirmState(null);
+                  if (value.renewalReference === undefined) setConfirmState(null);
                   void runAction(value.tenantId, value.action, value.renewalReference?.trim());
                 }}
               >

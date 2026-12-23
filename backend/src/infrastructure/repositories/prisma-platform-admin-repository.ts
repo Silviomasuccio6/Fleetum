@@ -100,14 +100,17 @@ export class PrismaPlatformAdminRepository implements PlatformAdminRepository {
         SELECT "isActive" FROM "Tenant" WHERE "id" = ${tenantId} FOR NO KEY UPDATE
       `;
       if (!lockedTenant) throw new Error(`Tenant ${tenantId} not found while changing status`);
-      if (lockedTenant.isActive === isActive) return lockedTenant.isActive;
+      const changed = lockedTenant.isActive !== isActive;
+      // Revoke on every deactivation and on reactivation of a previously suspended
+      // company. Repeating "active" must leave the current sessions intact.
+      if (changed || !isActive) {
+        await tx.refreshSession.updateMany({
+          where: { tenantId, revokedAt: null },
+          data: { revokedAt: new Date() }
+        });
+      }
+      if (!changed) return lockedTenant.isActive;
       await tx.tenant.update({ where: { id: tenantId }, data: { isActive } });
-      // Also clear legacy sessions of companies deactivated before this release.
-      // NO KEY UPDATE excludes issuance (FOR SHARE), without blocking FK checks.
-      await tx.refreshSession.updateMany({
-        where: { tenantId, revokedAt: null },
-        data: { revokedAt: new Date() }
-      });
       const [clock] = await tx.$queryRaw<Array<{ currentTime: Date }>>`
         SELECT clock_timestamp() AS "currentTime"
       `;
