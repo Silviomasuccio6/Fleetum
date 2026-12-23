@@ -1,4 +1,5 @@
-import { PlatformAdminRepository, PlatformAuditEvent, PlatformLicense, PlatformTenantRow } from "../../domain/repositories/platform-admin-repository.js";
+import { AppError } from "../../shared/errors/app-error.js";
+import { ManualRenewal, PlatformAdminRepository, PlatformAuditEvent, PlatformLicense, PlatformTenantRow } from "../../domain/repositories/platform-admin-repository.js";
 import { preservePlatformLicenseBillingLink } from "../../application/services/platform-license-billing-link.js";
 import { readTenantSubscription, upsertTenantSubscription } from "../../application/services/tenant-subscription-service.js";
 import { prisma } from "../database/prisma/client.js";
@@ -96,11 +97,17 @@ export class PrismaPlatformAdminRepository implements PlatformAdminRepository {
   ): Promise<boolean> {
     return prisma.$transaction(async (tx) => {
       const [lockedTenant] = await tx.$queryRaw<Array<{ isActive: boolean }>>`
-        SELECT "isActive" FROM "Tenant" WHERE "id" = ${tenantId} FOR UPDATE
+        SELECT "isActive" FROM "Tenant" WHERE "id" = ${tenantId} FOR NO KEY UPDATE
       `;
       if (!lockedTenant) throw new Error(`Tenant ${tenantId} not found while changing status`);
       if (lockedTenant.isActive === isActive) return lockedTenant.isActive;
       await tx.tenant.update({ where: { id: tenantId }, data: { isActive } });
+      // Also clear legacy sessions of companies deactivated before this release.
+      // NO KEY UPDATE excludes issuance (FOR SHARE), without blocking FK checks.
+      await tx.refreshSession.updateMany({
+        where: { tenantId, revokedAt: null },
+        data: { revokedAt: new Date() }
+      });
       const [clock] = await tx.$queryRaw<Array<{ currentTime: Date }>>`
         SELECT clock_timestamp() AS "currentTime"
       `;
@@ -154,6 +161,51 @@ export class PrismaPlatformAdminRepository implements PlatformAdminRepository {
     });
 
     return parseLicenseFromDetails(row?.details ?? null);
+  }
+
+  async applyRenewal(input: ManualRenewal): Promise<"applied" | "repeated"> {
+    const { tenantId, actorUserId: userId, action, eventId, before, after } = input;
+    return prisma.$transaction(async (tx) => {
+      // Same order as a company status change, then serialize renewals on its subscription.
+      const [tenant] = await tx.$queryRaw<Array<{ isActive: boolean }>>`
+        SELECT "isActive" FROM "Tenant" WHERE id = ${tenantId} AND "deletedAt" IS NULL FOR SHARE
+      `;
+      if (!tenant?.isActive) throw new AppError("Azienda non attiva", 409, "TENANT_INACTIVE");
+      await tx.$queryRaw`SELECT id FROM "TenantSubscription" WHERE "tenantId" = ${tenantId} FOR UPDATE`;
+      const previous = await tx.billingEvent.findUnique({ where: { eventId } });
+      if (previous) {
+        if (previous.provider !== "local" || previous.tenantId !== tenantId || previous.type !== action) {
+          throw new AppError("Riferimento già usato per un altro rinnovo", 409, "RENEWAL_CONFLICT");
+        }
+        return "repeated";
+      }
+      const current = await tx.tenantSubscription.findUnique({ where: { tenantId } });
+      if (!current || current.provider !== "local" || current.stripeSubscriptionId) {
+        throw new AppError("Il rinnovo manuale richiede una licenza gestita da Platform", 409, "MANUAL_RENEWAL_UNAVAILABLE");
+      }
+      // Never replace a newer expiry using a stale calculation, even for a different order.
+      const expiry = (current.currentPeriodEnd ?? current.trialEndsAt)?.toISOString() ?? null;
+      if (current.updatedAt.toISOString() !== before.updatedAt || expiry !== before.expiresAt || current.status !== before.status) {
+        throw new AppError("La licenza è cambiata. Aggiorna i dati prima di riprovare.", 409, "LICENSE_CHANGED");
+      }
+      await tx.tenantSubscription.update({
+        where: { tenantId },
+        data: { status: "ACTIVE", currentPeriodEnd: new Date(after.expiresAt!), trialEndsAt: null, canceledAt: null }
+      });
+      await tx.billingEvent.create({ data: {
+        tenantId, eventId, provider: "local", type: action, status: "PROCESSED", processedAt: new Date(),
+        payload: { previousExpiry: before.expiresAt, newExpiry: after.expiresAt }
+      } });
+      const common = { tenantId, userId, resource: "tenant", resourceId: tenantId };
+      await tx.auditLog.createMany({ data: [
+        { ...common, action: "PLATFORM_LICENSE_UPDATED", details: { ...after, persisted: true } },
+        { ...common, action: "PLATFORM_LICENSE_QUICK_ACTION", details: {
+          quickAction: action, actor: userId, sourceIp: input.sourceIp, happenedAt: after.updatedAt,
+          before, after, eventId
+        } }
+      ] });
+      return "applied";
+    });
   }
 
   async setLicense(tenantId: string, userId: string, details: PlatformLicense): Promise<void> {

@@ -31,6 +31,17 @@ const toSessionUser = (user: {
   )
 });
 
+// Serialize issuance and rotation with Platform deactivation. Take this
+// lock after the user lock, before any write to a refresh session.
+const lockActiveTenant = async (tx: Prisma.TransactionClient, tenantId: string) => {
+  const rows = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM "Tenant"
+    WHERE id = ${tenantId} AND "isActive" AND "deletedAt" IS NULL
+    FOR SHARE
+  `;
+  return rows.length === 1;
+};
+
 export class AuthSessionService {
   constructor(private readonly tokenService: TokenService, private readonly userRepository: PrismaUserRepository) {}
 
@@ -69,6 +80,9 @@ export class AuthSessionService {
         throw new AppError("Credenziali non valide", 401, "UNAUTHORIZED");
       }
 
+      if (!(await lockActiveTenant(tx, input.tenantId))) {
+        throw new AppError("Azienda disattivata", 403, "TENANT_INACTIVE");
+      }
       const created = await tx.refreshSession.create({
         data: {
           userId: input.userId,
@@ -149,7 +163,9 @@ export class AuthSessionService {
         return { kind: "invalid" as const };
       }
       const userExists = await lockUserForAuthMutation(tx, candidate.userId);
-      if (!userExists) return { kind: "invalid" as const };
+      if (!userExists || !(await lockActiveTenant(tx, candidate.tenantId))) {
+        return { kind: "invalid" as const };
+      }
 
       // Re-read after taking the shared user lock. A password reset that won
       // the lock has already revoked this session; if refresh won, reset waits

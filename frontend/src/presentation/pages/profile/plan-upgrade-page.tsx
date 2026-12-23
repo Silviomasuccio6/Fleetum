@@ -109,10 +109,11 @@ export const PlanUpgradePage = ({ mode = "upgrade" }: { mode?: PlanUpgradeMode }
     expiresAt,
     daysRemaining,
     loading,
+    error: planError,
     refresh
   } = useEntitlements();
-  const isActivationMode = mode === "activation";
-  const isRecoveryMode = mode === "recovery";
+  const isActivationMode = mode === "activation" && provider === "stripe";
+  const isRecoveryMode = mode === "recovery" && provider === "stripe";
   const [billingCycle, setBillingCycle] = useState<BillingCycle>("monthly");
   const [busyPlan, setBusyPlan] = useState<SaasPlan | null>(null);
   const [busyPaymentMethod, setBusyPaymentMethod] = useState(false);
@@ -149,10 +150,11 @@ export const PlanUpgradePage = ({ mode = "upgrade" }: { mode?: PlanUpgradeMode }
   const activeIdentity = useRef(identity); activeIdentity.current = identity;
   const billingActionsUnavailableReason = !canManageBilling
     ? "Solo l'amministratore dell'azienda puo gestire abbonamento e metodo di pagamento."
+    : provider === "local" ? "Per il rinnovo contatta l’assistenza Fleetum."
     : !hasManagedStripeSubscription
-      ? "Il piano non risulta ancora collegato a una abbonamento Stripe gestibile."
+      ? "Il piano non risulta ancora collegato a un abbonamento Stripe gestibile."
       : null;
-  const billingStatusNotice = getBillingStatusNotice(licenseStatus);
+  const billingStatusNotice = provider === "local" ? null : getBillingStatusNotice(licenseStatus);
 
   const openPaymentMethodSession = async () => {
     if (!canManageBilling || !hasManagedStripeSubscription || loading || billingLock.current) return;
@@ -239,10 +241,10 @@ export const PlanUpgradePage = ({ mode = "upgrade" }: { mode?: PlanUpgradeMode }
   }, [canReadBilling, identity, invoiceReload]);
 
   useEffect(() => {
-    if (checkoutStatus === "cancelled") {
+    if (provider === "stripe" && checkoutStatus === "cancelled") {
       trackPublicEvent("STRIPE_CHECKOUT_FAILED", { reason: "cancelled_return", mode });
     }
-  }, [checkoutStatus, mode]);
+  }, [checkoutStatus, mode, provider]);
 
   useEffect(() => {
     if (!isActivationMode || checkoutStatus !== "success") {
@@ -292,11 +294,29 @@ export const PlanUpgradePage = ({ mode = "upgrade" }: { mode?: PlanUpgradeMode }
     };
   }, [checkoutStatus, isActivationMode, navigate, refresh]);
 
+  if (mode !== "upgrade" && provider !== "stripe") {
+    return (
+      <section className="administration-workspace billing-workspace">
+        <WorkspacePageHeader
+          eyebrow="ABBONAMENTO"
+          title={provider === "local" ? "Abbonamento gestito da Fleetum" : "Verifica dell’abbonamento"}
+          description={provider === "local"
+            ? "Per attivare o rinnovare il piano contatta l’assistenza Fleetum. Non è richiesta una carta."
+            : "Attendi la verifica del piano prima di proseguire."}
+        />
+        {planError ? <p role="alert">Non è stato possibile aggiornare il piano. Riprova.</p> : null}
+        <Button variant="outline" disabled={loading} onClick={() => void refresh({ force: true }).catch(() => undefined)}>
+          {loading ? "Verifica in corso…" : "Verifica stato"}
+        </Button>
+      </section>
+    );
+  }
+
   return (
     <section className="administration-workspace billing-workspace">
       <WorkspacePageHeader eyebrow="ABBONAMENTO" title={isActivationMode ? "Scegli il piano Fleetum" : isRecoveryMode ? "Regolarizza il pagamento" : "Piano e fatturazione"} description={isActivationMode ? "14 giorni di prova con carta richiesta. L’addebito parte alla fine del trial." : isRecoveryMode ? "Aggiorna il metodo di pagamento. L’accesso viene ripristinato dopo la conferma verificata del server." : "Piano attuale, documenti e pagamenti della tua azienda."}/>
       <p className="admin-context">{isActivationMode ? "Completa il pagamento su Stripe. L’accesso si attiva solo dopo la conferma verificata." : "Le modifiche all’abbonamento vengono confermate dal server."} Sconto annuale {ANNUAL_DISCOUNT_PERCENT}%.</p>
-      {checkoutStatus === "success" ? (
+      {provider === "stripe" && checkoutStatus === "success" ? (
         <Card className="admin-billing-notice" role="status">
           <CardContent className="flex flex-col gap-2 py-4 text-sm font-semibold md:flex-row md:items-center md:justify-between">
             <div>
@@ -326,7 +346,7 @@ export const PlanUpgradePage = ({ mode = "upgrade" }: { mode?: PlanUpgradeMode }
         </Card>
       ) : null}
 
-      {checkoutStatus === "cancelled" ? (
+      {provider === "stripe" && checkoutStatus === "cancelled" ? (
         <Card className="border-amber-300/70 bg-amber-50/80 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
           <CardContent className="py-4 text-sm font-semibold">
             Pagamento annullato. Puoi scegliere un piano quando vuoi.
@@ -334,7 +354,7 @@ export const PlanUpgradePage = ({ mode = "upgrade" }: { mode?: PlanUpgradeMode }
         </Card>
       ) : null}
 
-      {paymentMethodStatus === "updated" ? (
+      {provider === "stripe" && paymentMethodStatus === "updated" ? (
         <Card className="admin-billing-notice" role="status">
           <CardContent className="py-4 text-sm font-semibold">
             Sei tornato dalla gestione della carta. Verifica nel portale Stripe l’esito della modifica; questo ritorno non ne conferma il salvataggio.
@@ -342,7 +362,7 @@ export const PlanUpgradePage = ({ mode = "upgrade" }: { mode?: PlanUpgradeMode }
         </Card>
       ) : null}
 
-      {paymentMethodStatus === "cancelled" ? (
+      {provider === "stripe" && paymentMethodStatus === "cancelled" ? (
         <Card className="border-amber-300/70 bg-amber-50/80 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
           <CardContent className="py-4 text-sm font-semibold">
             Sei tornato senza completare l’aggiornamento della carta. Verifica il metodo attuale nel portale Stripe.
@@ -350,7 +370,7 @@ export const PlanUpgradePage = ({ mode = "upgrade" }: { mode?: PlanUpgradeMode }
         </Card>
       ) : null}
 
-      {portalStatus === "returned" || portalStatus === "plan-updated" ? (
+      {provider === "stripe" && (portalStatus === "returned" || portalStatus === "plan-updated") ? (
         <Card className="admin-billing-notice" role="status">
           <CardContent className="py-4 text-sm font-semibold">
             {portalStatus === "plan-updated"
@@ -369,7 +389,7 @@ export const PlanUpgradePage = ({ mode = "upgrade" }: { mode?: PlanUpgradeMode }
 
       {!isActivationMode ? (
         <Card className="overflow-hidden border-indigo-200/80 bg-white/90 shadow-[0_24px_70px_-48px_rgba(30,64,175,0.55)] dark:border-indigo-500/25 dark:bg-slate-950/60">
-          <CardContent className="grid gap-4 p-5 lg:grid-cols-[1.3fr_0.9fr_0.9fr] lg:items-center">
+          <CardContent className={cn("grid gap-4 p-5 lg:items-center", provider === "stripe" ? "lg:grid-cols-[1.3fr_0.9fr_0.9fr]" : "lg:grid-cols-2")}>
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Piano corrente</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -386,7 +406,7 @@ export const PlanUpgradePage = ({ mode = "upgrade" }: { mode?: PlanUpgradeMode }
               <p className="mt-2 text-sm text-muted-foreground">
                 {hasManagedStripeSubscription
                   ? "L’abbonamento è gestito da Stripe. Upgrade, fatture e carta passano dal portale sicuro."
-                  : "Se il piano non e' collegato a Stripe, la modifica va completata con checkout o assistenza Fleetum."}
+                  : "Per le modifiche a questo piano contatta l’assistenza Fleetum."}
               </p>
             </div>
 
@@ -395,34 +415,36 @@ export const PlanUpgradePage = ({ mode = "upgrade" }: { mode?: PlanUpgradeMode }
               <p className="mt-1 text-lg font-semibold text-foreground">{billingCycleLabel(activeBillingCycle)}</p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {expiresAt
-                  ? `${licenseStatus === "TRIAL" ? "Fine trial" : "Prossimo rinnovo"}: ${formatDate(expiresAt)}${daysRemaining !== null ? ` (${daysRemaining} giorni)` : ""}`
+                  ? `${licenseStatus === "TRIAL" ? "Fine trial" : provider === "local" ? "Scadenza" : "Prossimo rinnovo"}: ${formatDate(expiresAt)}${daysRemaining !== null ? ` (${daysRemaining} giorni)` : ""}`
                   : "Scadenza non disponibile"}
               </p>
             </div>
 
-            <div className="flex flex-col gap-2">
-              <Button
-                type="button"
-                className="w-full"
-                disabled={!canManageBilling || !hasManagedStripeSubscription || busyPortal || busyPaymentMethod || busyPlan !== null}
-                onClick={() => void openCustomerPortalSession()}
-              >
-                <ExternalLink className="h-4 w-4" />
-                {busyPortal ? "Apertura Stripe..." : "Apri portale Stripe"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full"
-                disabled={!canManageBilling || !hasManagedStripeSubscription || busyPaymentMethod || busyPortal || busyPlan !== null}
-                onClick={() => void openPaymentMethodSession()}
-              >
-                <CreditCard className="h-4 w-4" />
-                {busyPaymentMethod ? "Apertura Stripe..." : "Sostituisci carta"}
-              </Button>
-            </div>
+            {provider === "stripe" ? (
+              <div className="flex flex-col gap-2">
+                <Button
+                  type="button"
+                  className="w-full"
+                  disabled={!canManageBilling || !hasManagedStripeSubscription || busyPortal || busyPaymentMethod || busyPlan !== null}
+                  onClick={() => void openCustomerPortalSession()}
+                >
+                  <ExternalLink className="h-4 w-4" />
+                  {busyPortal ? "Apertura Stripe..." : "Apri portale Stripe"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  disabled={!canManageBilling || !hasManagedStripeSubscription || busyPaymentMethod || busyPortal || busyPlan !== null}
+                  onClick={() => void openPaymentMethodSession()}
+                >
+                  <CreditCard className="h-4 w-4" />
+                  {busyPaymentMethod ? "Apertura Stripe..." : "Sostituisci carta"}
+                </Button>
+              </div>
+            ) : null}
             {billingActionsUnavailableReason ? (
-              <p className="lg:col-span-3 text-xs font-medium text-muted-foreground" role="status">
+              <p className="col-span-full text-xs font-medium text-muted-foreground" role="status">
                 {billingActionsUnavailableReason}
               </p>
             ) : null}
@@ -430,7 +452,7 @@ export const PlanUpgradePage = ({ mode = "upgrade" }: { mode?: PlanUpgradeMode }
         </Card>
       ) : null}
 
-      {welcomeStatus === "billing" ? (
+      {provider === "stripe" && welcomeStatus === "billing" ? (
         <Card className="border-indigo-300/70 bg-indigo-50/85 text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-100">
           <CardContent className="py-4 text-sm">
             <strong>Account creato.</strong> Scegli un piano e completa Stripe Checkout. La prova dura 14 giorni,

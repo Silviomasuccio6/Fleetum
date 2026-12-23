@@ -565,11 +565,11 @@ export const platformAdminUseCases = {
     if (!response.ok) throw toPlatformError(response, data, "Aggiornamento stato tenant fallito");
     return data;
   },
-  quickAction: async (tenantId: string, action: QuickAction) => {
+  quickAction: async (tenantId: string, action: QuickAction, renewalReference?: string) => {
     const response = await platformFetch(`${apiBase}/tenants/${tenantId}/quick-action`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...authHeaders() },
-      body: JSON.stringify({ action })
+      body: JSON.stringify({ action, renewalReference })
     });
     const data = await response.json();
     if (!response.ok) throw toPlatformError(response, data, "Azione rapida fallita");

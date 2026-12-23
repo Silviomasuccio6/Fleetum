@@ -117,6 +117,7 @@ type ConfirmState = {
   tenantId: string;
   tenantName: string;
   action: QuickAction;
+  renewalReference?: string;
   title: string;
   description: string;
 } | null;
@@ -601,7 +602,8 @@ export const PlatformAdminPage = () => {
   );
 
   const openConfirm = (tenant: TenantRow, action: QuickAction) => {
-    const impact = action === "SUSPEND_LICENSE" || action === "DEACTIVATE_TENANT";
+    const renewal = action === "RENEW_30_DAYS" || action === "RENEW_365_DAYS";
+    const impact = renewal || action === "SUSPEND_LICENSE" || action === "DEACTIVATE_TENANT";
     if (!impact) {
       void runAction(tenant.id, action);
       return;
@@ -612,14 +614,16 @@ export const PlatformAdminPage = () => {
       tenantName: tenant.name,
       action,
       title: actionLabels[action],
-      description:
-        action === "SUSPEND_LICENSE"
+      renewalReference: renewal ? "" : undefined,
+      description: renewal
+        ? "Usa un riferimento univoco per ciascun ordine di questa azienda, senza dati personali. Se riprovi, usa lo stesso riferimento."
+        : action === "SUSPEND_LICENSE"
           ? "Questa azione blocca l'accesso API del tenant finché non riattivi la licenza."
-          : "Questa azione disattiva il tenant a livello platform e ferma l'operatività dell'ambiente."
+          : "Le sessioni dell’azienda saranno chiuse. Dopo la riattivazione gli utenti dovranno accedere di nuovo."
     });
   };
 
-  const runAction = async (tenantId: string, action: QuickAction) => {
+  const runAction = async (tenantId: string, action: QuickAction, renewalReference?: string) => {
     const operationKey = `tenant:${tenantId}`;
     if (operationLocks.current.has(operationKey)) return;
     operationLocks.current.add(operationKey);
@@ -630,9 +634,10 @@ export const PlatformAdminPage = () => {
       setRowFeedback((old) => ({ ...old, [tenantId]: { type: "loading", message: "Operazione in corso..." } }));
 
       try {
-        await platformAdminUseCases.quickAction(tenantId, action);
-        setRowFeedback((old) => ({ ...old, [tenantId]: { type: "success", message: `${actionLabels[action]} completata` } }));
-        snackbar.success(`${actionLabels[action]} eseguita`);
+        const result = await platformAdminUseCases.quickAction(tenantId, action, renewalReference);
+        const message = result?.repeated ? "Rinnovo già registrato. Scadenza invariata." : `${actionLabels[action]} completata`;
+        setRowFeedback((old) => ({ ...old, [tenantId]: { type: "success", message } }));
+        snackbar.success(message);
         await load({ silent: true });
       } catch (err) {
         if (handlePlatformAuthError(err)) return;
@@ -2945,16 +2950,31 @@ export const PlatformAdminPage = () => {
               Cliente: <span className="font-medium text-foreground">{confirmState.tenantName}</span>
             </p>
             <p className="mt-2 text-sm text-muted-foreground">{confirmState.description}</p>
+            {confirmState.renewalReference !== undefined ? (
+              <div className="mt-4 space-y-2">
+                <Label htmlFor="renewal-reference">Riferimento ordine</Label>
+                <Input
+                  id="renewal-reference" autoComplete="off" maxLength={64} required
+                  value={confirmState.renewalReference} aria-describedby="renewal-format"
+                  onChange={(event) => setConfirmState({ ...confirmState, renewalReference: event.target.value })}
+                />
+                <p id="renewal-format" className="text-sm text-muted-foreground">
+                  Da 3 a 64 caratteri. Inizia con una lettera o un numero. Sono ammessi anche punto, trattino, barra e trattino basso.
+                </p>
+              </div>
+            ) : null}
             <div className="mt-5 flex justify-end gap-2">
               <Button variant="outline" onClick={() => setConfirmState(null)}>
                 Annulla
               </Button>
               <Button
-                variant="destructive"
+                variant={confirmState.renewalReference === undefined ? "destructive" : "default"}
+                disabled={!!rowLoading[confirmState.tenantId] || (confirmState.renewalReference !== undefined &&
+                  !/^[A-Za-z0-9][A-Za-z0-9._/-]{2,63}$/.test(confirmState.renewalReference.trim()))}
                 onClick={() => {
                   const value = confirmState;
                   setConfirmState(null);
-                  void runAction(value.tenantId, value.action);
+                  void runAction(value.tenantId, value.action, value.renewalReference?.trim());
                 }}
               >
                 Conferma azione
