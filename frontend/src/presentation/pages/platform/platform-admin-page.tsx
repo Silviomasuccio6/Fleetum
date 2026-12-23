@@ -385,6 +385,8 @@ export const PlatformAdminPage = () => {
   const [planConfirmState, setPlanConfirmState] = useState<PlanConfirmState>(null);
   const [rowLoading, setRowLoading] = useState<Record<string, boolean>>({});
   const [invoiceLoading, setInvoiceLoading] = useState<Record<string, boolean>>({});
+  // Keep unacknowledged orders through a dialog close, only while this console is mounted.
+  const pendingRenewals = useRef(new Map<string, string>());
   const invoiceEmailRequestKeys = useRef(new Map<string, string>());
   const [rowFeedback, setRowFeedback] = useState<Record<string, { type: "success" | "error" | "loading"; message: string }>>({});
   const [rowActionDrafts, setRowActionDrafts] = useState<Record<string, RowActionSelection>>({});
@@ -610,12 +612,14 @@ export const PlatformAdminPage = () => {
       return;
     }
 
+    const pending = renewal ? pendingRenewals.current.get(tenant.id + ":" + action) : undefined;
     setConfirmState({
       tenantId: tenant.id,
       tenantName: tenant.name,
       action,
       title: actionLabels[action],
-      renewalReference: renewal ? "" : undefined,
+      renewalReference: renewal ? pending ?? "" : undefined,
+      renewalError: pending ? "Rinnovo precedente senza conferma. Verifica l’ordine e riprova con lo stesso riferimento." : undefined,
       description: renewal
         ? "Usa un riferimento univoco per ciascun ordine di questa azienda, senza dati personali. Se riprovi, usa lo stesso riferimento."
         : action === "SUSPEND_LICENSE"
@@ -635,8 +639,11 @@ export const PlatformAdminPage = () => {
       setRowFeedback((old) => ({ ...old, [tenantId]: { type: "loading", message: "Operazione in corso..." } }));
 
       try {
+        const orderKey = tenantId + ":" + action;
+        if (renewalReference !== undefined) pendingRenewals.current.set(orderKey, renewalReference);
         const result = await platformAdminUseCases.quickAction(tenantId, action, renewalReference);
         if (renewalReference !== undefined) {
+          pendingRenewals.current.delete(orderKey);
           setConfirmState((current) => current?.tenantId === tenantId && current.action === action ? null : current);
         }
         const message = result?.repeated ? "Rinnovo già registrato. Scadenza invariata." : `${actionLabels[action]} completata`;

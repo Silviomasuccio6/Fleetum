@@ -14,6 +14,9 @@ function renewalDialog() {
     if (ts.isVariableDeclaration(node) && node.name.getText(source) === "runAction" && node.initializer) {
       handlers.submit = node.initializer.getText(source);
     }
+    if (ts.isVariableDeclaration(node) && node.name.getText(source) === "openConfirm" && node.initializer) {
+      handlers.open = node.initializer.getText(source);
+    }
     if (ts.isJsxElement(node) && node.children.some(child => ts.isJsxText(child) && child.text.trim() === "Conferma azione")) {
       for (const attr of node.openingElement.attributes.properties) {
         if (ts.isJsxAttribute(attr) && attr.name.getText(source) === "onClick" &&
@@ -25,7 +28,7 @@ function renewalDialog() {
     ts.forEachChild(node, visit);
   };
   visit(source);
-  assert(handlers.click && handlers.submit);
+  assert(handlers.click && handlers.submit && handlers.open);
   type State = { tenantId: string; action: string; renewalReference: string } | null;
   let state: State = { tenantId: "qa", action: "RENEW_30_DAYS", renewalReference: " QA-42 " };
   const requests: string[][] = [];
@@ -43,7 +46,9 @@ function renewalDialog() {
   const setConfirmState = (next: State | ((previous: State) => State)) => {
     state = typeof next === "function" ? next(state) : next;
   };
+  const pendingRenewals = { current: new Map<string, string>() };
   const submit = compile(handlers.submit, {
+    pendingRenewals,
     platformAdminUseCases: { quickAction: api }, operationLocks: { current: new Set<string>() },
     setPendingOperations: noop, setOperationError: noop, setRowLoading: noop, setRowFeedback: noop,
     setConfirmState, actionLabels: {}, handlePlatformAuthError: () => false,
@@ -59,7 +64,13 @@ function renewalDialog() {
     assert(response);
     await response;
   };
-  return { click, requests, current: () => state };
+  const open = compile(handlers.open, { pendingRenewals, setConfirmState, actionLabels: {}, runAction: submit });
+  const reopen = (id = "qa", action = "RENEW_30_DAYS") => {
+    setConfirmState(null);
+    open({ id, name: "Synthetic company" }, action);
+    return state?.renewalReference;
+  };
+  return { click, requests, reopen, current: () => state };
 }
 
 test("a lost renewal response keeps the order reference until the retry is acknowledged", async () => {
@@ -70,4 +81,16 @@ test("a lost renewal response keeps the order reference until the retry is ackno
   assert.equal(dialog.current(), null);
   const expected = ["qa", "RENEW_30_DAYS", "QA-42"];
   assert.deepEqual(dialog.requests, [expected, expected]);
+});
+
+test("an unacknowledged renewal survives closing its dialog for the same company and duration only", async () => {
+  const dialog = renewalDialog();
+  await dialog.click();
+  assert.equal(dialog.reopen("other"), "");
+  assert.equal(dialog.reopen("qa", "RENEW_365_DAYS"), "");
+  assert.equal(dialog.reopen("qa", "DEACTIVATE_TENANT"), undefined);
+  assert.equal(dialog.reopen(), "QA-42");
+  await dialog.click();
+  assert.deepEqual(dialog.requests[1], dialog.requests[0]);
+  assert.equal(dialog.reopen(), "");
 });
