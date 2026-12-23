@@ -261,7 +261,8 @@ test("checkout sessions always collect a card before starting the Stripe trial",
 
   const service = new BillingService(audit, stripeClient, {
     async findSubscriptionByTenantId() {
-      return null;
+      return { provider: "stripe", plan: "STARTER", status: "PENDING", billingCycle: "monthly",
+        seats: 3, expiresAt: null, priceMonthly: 149 };
     }
   });
   const result = await service.createCheckoutSession({
@@ -331,6 +332,25 @@ test("checkout sessions reject duplicate Stripe subscriptions for managed status
     );
 
     assert.equal(checkoutCreated, false);
+  }
+});
+
+test("Platform-managed and missing subscriptions cannot start checkout or manage a stale Stripe customer", async () => {
+  const who = { tenantId: "qa-local", userId: "qa-admin", plan: "PRO" };
+  for (const status of [null, "PENDING", "TRIAL", "ACTIVE", "SUSPENDED", "EXPIRED", "CANCELED", "PAST_DUE"] as const) {
+    const audit = new FakeAuditRepo();
+    const service = new BillingService(audit, {} as Stripe, {
+      async findSubscriptionByTenantId() {
+        return status === null ? null : { provider: "local", plan: "STARTER", status, seats: 3,
+          billingCycle: "monthly", expiresAt: null, priceMonthly: 149, stripeCustomerId: "cus_old" };
+      }
+    });
+    for (const op of [() => service.createCheckoutSession(who), () => service.completeLocalCheckout(who)]) {
+      await assert.rejects(op, (e) => e instanceof AppError && e.code === "BILLING_MANAGED_BY_PLATFORM");
+    }
+    await assert.rejects(() => service.createPaymentMethodUpdateSession(who), (e) => e instanceof AppError && e.code === "STRIPE_CUSTOMER_MISSING");
+    await assert.rejects(() => service.createCustomerPortalSession(who), (e) => e instanceof AppError && e.code === "STRIPE_CUSTOMER_MISSING");
+    assert.equal(audit.rows.length, 0);
   }
 });
 

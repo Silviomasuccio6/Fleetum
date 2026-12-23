@@ -44,6 +44,7 @@ class BrowserSession {
     const copy = new BrowserSession();
     copy.cookies = new Map(this.cookies);
     copy.csrf = this.csrf;
+    copy.bearer = this.bearer;
     return copy;
   }
   async request(route: string, method = "GET", body?: unknown, withCsrf = true, platform = false) {
@@ -116,6 +117,7 @@ async function cleanupFixtures() {
   if (!prisma || !tenantIds.length) return;
   const users = { tenantId: { in: tenantIds } };
   await prisma.emailQueue.deleteMany({ where: users });
+  await prisma.billingEvent.deleteMany({ where: users });
   await prisma.auditLog.deleteMany({ where: users });
   await prisma.privacyAcceptance.deleteMany({ where: users });
   await prisma.passwordResetToken.deleteMany({ where: { user: users } });
@@ -411,6 +413,92 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
     assert.equal((await new BrowserSession().request("/auth/login", "POST", { email: target.email, password: target.password })).status, 401);
   });
 
+  async function platformSession() {
+    const { default: jwt } = await import("jsonwebtoken");
+    const { env } = await import("../../src/shared/config/env.js");
+    const platform = new BrowserSession();
+    platform.bearer = jwt.sign({
+      userId: "platform-admin", tenantId: "platform", platformAdmin: true, tokenType: "platform", credentialVersion: 0
+    }, env.PLATFORM_JWT_SECRET, { expiresIn: "5m" });
+    return platform;
+  }
+
+  it("reactivation requires fresh login even when a refresh raced deactivation", async () => {
+    const platform = await platformSession();
+    const status = (isActive: boolean) => platform.request("/tenants/" + target.tenantId + "/status", "PATCH", { isActive }, false, true);
+    const first = (await login(target)).browser;
+    const second = (await login(admin)).browser;
+    const independent = (await login(other)).browser;
+    const rotating = first.clone();
+    const [refresh, stopped] = await Promise.all([rotating.request("/auth/refresh", "POST", {}), status(false)]);
+    assert.equal(stopped.status, 200);
+    assert.ok([200, 401, 403].includes(refresh.status));
+    assert.equal(await prisma.refreshSession.count({ where: { tenantId: target.tenantId, revokedAt: null } }), 0);
+    assert.equal((await new BrowserSession().request("/auth/login", "POST", { email: target.email, password: target.password })).body.error, "TENANT_INACTIVE");
+    assert.equal((await status(true)).status, 200);
+    for (const previous of [first, second, ...(refresh.status === 200 ? [rotating] : [])]) {
+      assert.equal((await previous.clone().request("/auth/me")).status, 401);
+      assert.equal((await previous.clone().request("/auth/refresh", "POST", {})).status, 401);
+    }
+    assert.equal((await independent.request("/auth/me")).status, 200);
+    assert.equal((await login(target)).response.status, 200);
+  });
+
+  it("deactivating an already inactive tenant revokes legacy sessions without duplicating a status change", async () => {
+    const platform = await platformSession();
+    const previous = (await login(target)).browser;
+    const independent = (await login(other)).browser;
+    const tenantId = target.tenantId;
+    const status = (isActive: boolean) => platform.request("/tenants/" + tenantId + "/status", "PATCH", { isActive }, false, true);
+    // Simulate a company suspended before the session-revocation change.
+    await prisma.tenant.update({ where: { id: tenantId }, data: { isActive: false } });
+    const open = () => prisma.refreshSession.count({ where: { tenantId, revokedAt: null } });
+    assert.equal(await open(), 1);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await status(false);
+      assert.equal(result.status, 200);
+      assert.equal(result.body.updated, false);
+      assert.equal(await open(), 0);
+    }
+    assert.equal(await prisma.auditLog.count({ where: { tenantId, action: "PLATFORM_TENANT_STATUS_CHANGED" } }), 0);
+    assert.equal((await status(true)).status, 200);
+    assert.equal((await previous.request("/auth/refresh", "POST", {})).status, 401);
+    const fresh = (await login(target)).browser;
+    assert.equal((await status(true)).body.updated, false);
+    assert.equal((await fresh.request("/auth/me")).status, 200);
+    assert.equal((await independent.request("/auth/me")).status, 200);
+  });
+
+  it("serializes manual renewal by company and reference, with a single audit trail", async () => {
+    const platform = await platformSession();
+    const expiry = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 0, 5, 12));
+    const setUp = (tenantId: string, provider: string) => prisma.tenantSubscription.update({
+      where: { tenantId }, data: { provider, currentPeriodEnd: expiry }
+    });
+    const renew = (tenantId: string, renewalReference?: string, action = "RENEW_30_DAYS") =>
+      platform.clone().request("/tenants/" + tenantId + "/quick-action", "POST", { action, renewalReference }, false, true);
+    const id = admin.tenantId;
+    await setUp(id, "local");
+    await setUp(other.tenantId, "stripe");
+    assert.equal((await renew(id)).status, 422);
+    assert.equal((await renew(other.tenantId, "QA-01")).status, 409);
+    const both = await Promise.all([renew(id, " QA-01 "), renew(id, "qa-01")]);
+    assert.deepEqual(both.map(r => r.status), [200, 200]);
+    assert.equal(both.filter(r => r.body.updated).length, 1);
+    assert.equal(both.filter(r => r.body.repeated).length, 1);
+    assert.equal((await renew(id, "QA-01")).body.repeated, true);
+    assert.equal((await renew(id, "QA-01", "RENEW_365_DAYS")).status, 409);
+    const end = async (tenantId: string) => (await prisma.tenantSubscription.findUniqueOrThrow({ where: { tenantId } })).currentPeriodEnd?.getTime();
+    assert.equal(await end(id), expiry.getTime() + 30 * 86400000);
+    assert.equal(await end(other.tenantId), expiry.getTime());
+    assert.equal(await prisma.billingEvent.count({ where: { tenantId: id } }), 1);
+    assert.equal(await prisma.auditLog.count({ where: { tenantId: id, action: "PLATFORM_LICENSE_QUICK_ACTION" } }), 1);
+    assert.equal((await renew(id, "QA-02", "RENEW_365_DAYS")).body.updated, true);
+    assert.equal(await end(id), expiry.getTime() + 395 * 86400000);
+    await setUp(other.tenantId, "local");
+    assert.equal((await renew(other.tenantId, "QA-01")).body.updated, true);
+  });
+
   it("two concurrent refresh requests create one successor and a legitimate retry does not log out the winner", async () => {
     const original = (await login(target)).browser;
     const requests = [original.clone(), original.clone()];
@@ -644,6 +732,10 @@ describe("account boundaries through real HTTPS and temporary PostgreSQL", () =>
       assert.equal((await active.browser.request("/auth/privacy/current")).body.accepted, false);
       assert.equal((await active.browser.request("/auth/privacy/accept", "POST", { source: "banner" })).status, 200);
       assert.equal((await active.browser.request("/auth/privacy/current")).body.accepted, true);
+      const checkout = await active.browser.request("/billing/checkout-session", "POST", { plan: "PRO", billingCycle: "monthly" });
+      assert.equal(checkout.status, 409);
+      assert.equal(checkout.body.error, "BILLING_MANAGED_BY_PLATFORM");
+      assert.equal(await prisma.auditLog.count({ where: { ...where, action: { startsWith: "BILLING_CHECKOUT" } } }), 0);
       for (const city of ["Roma", "Milano"]) {
         const site = await active.browser.request("/master-data/sites", "POST", {
           name: "Filiale " + city, city, address: "Via di Prova"

@@ -303,6 +303,14 @@ export class BillingService {
     this.deps = { ...defaultDeps, ...deps };
   }
 
+  private async checkoutSubscription(tenantId: string) {
+    const subscription = await this.deps.findSubscriptionByTenantId(tenantId);
+    if (subscription?.provider !== "stripe") {
+      throw new AppError("Abbonamento gestito da Fleetum. Contatta l’assistenza per il rinnovo.", 409, "BILLING_MANAGED_BY_PLATFORM");
+    }
+    return subscription;
+  }
+
   async createCheckoutSession(input: {
     tenantId: string;
     userId: string;
@@ -318,9 +326,8 @@ export class BillingService {
     const successUrl = `${env.APP_URL}/activate?checkout=success&plan=${plan}`;
     const cancelUrl = `${env.APP_URL}/activate?checkout=cancelled&plan=${plan}`;
 
-    const existingSubscription = await this.deps.findSubscriptionByTenantId(input.tenantId);
+    const existingSubscription = await this.checkoutSubscription(input.tenantId);
     if (
-      existingSubscription?.provider === "stripe" &&
       existingSubscription.stripeSubscriptionId &&
       MANAGED_STRIPE_SUBSCRIPTION_STATUSES.has(existingSubscription.status)
     ) {
@@ -417,7 +424,7 @@ export class BillingService {
     }
 
     const subscription = await this.deps.findSubscriptionByTenantId(input.tenantId);
-    if (!subscription?.stripeCustomerId) {
+    if (subscription?.provider !== "stripe" || !subscription.stripeCustomerId) {
       throw new AppError(
         "Completa prima il checkout Stripe per associare un cliente di fatturazione.",
         409,
@@ -569,6 +576,7 @@ export class BillingService {
 
     const plan = ensureKnownPlan(input.plan);
     const billingCycle = normalizeBillingCycle(input.billingCycle);
+    await this.checkoutSubscription(input.tenantId);
     await this.writeLicense(input.tenantId, input.userId, {
       plan,
       seats: 3,

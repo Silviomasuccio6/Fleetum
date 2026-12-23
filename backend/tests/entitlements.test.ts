@@ -163,6 +163,7 @@ class RevenueRepo implements PlatformAdminRepository {
     return latest?.license ?? null;
   }
 
+  async applyRenewal(): Promise<never> { throw new Error("Unexpected license mutation"); }
   async setLicense(_tenantId: string, _userId: string, _details: PlatformLicense): Promise<void> {}
 
   async listUsersGlobal(): Promise<Array<{ id: string; email: string; firstName: string; lastName: string; status: string; tenant: { id: string; name: string } }>> {

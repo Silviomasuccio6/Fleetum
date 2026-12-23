@@ -41,7 +41,18 @@ export type PlatformAuditEvent = {
   createdAt: string;
 };
 
+export type ManualRenewal = {
+  tenantId: string;
+  actorUserId: string;
+  sourceIp: string;
+  action: "RENEW_30_DAYS" | "RENEW_365_DAYS";
+  eventId: string;
+  before: PlatformLicense;
+  after: PlatformLicense;
+};
+
 export interface PlatformAdminRepository {
+  applyRenewal(input: ManualRenewal): Promise<"applied" | "repeated">;
   listTenants(): Promise<PlatformTenantRow[]>;
   getTenantById(tenantId: string): Promise<{ id: string; name: string; isActive: boolean } | null>;
   getTenantCompanyProfile(tenantId: string): Promise<unknown | null>;

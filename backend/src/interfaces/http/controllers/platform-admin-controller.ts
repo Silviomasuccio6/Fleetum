@@ -247,7 +247,8 @@ export class PlatformAdminController {
       tenantId,
       actorUserId: req.auth?.userId ?? "platform-admin",
       sourceIp: getClientIp(req),
-      action: payload.action
+      action: payload.action,
+      renewalReference: payload.renewalReference
     });
     res.json(result);
   };

@@ -739,6 +739,7 @@ export class PlatformAdminService {
     actorUserId: string;
     sourceIp: string;
     action: QuickAction;
+    renewalReference?: string;
   }) {
     const tenant = await this.repository.getTenantById(input.tenantId);
     if (!tenant) throw new AppError("Tenant non trovato", 404, "NOT_FOUND");
@@ -826,6 +827,26 @@ export class PlatformAdminService {
         status: "ACTIVE",
         expiresAt: addDaysIso(safeBase, days)
       };
+      const reference = input.renewalReference?.trim().toUpperCase();
+      if (!reference || !/^[A-Z0-9][A-Z0-9._/-]{2,63}$/.test(reference)) {
+        throw new AppError("Inserisci il riferimento univoco del rinnovo", 422, "RENEWAL_REFERENCE_REQUIRED");
+      }
+      const eventId = "renewal:" + crypto.createHash("sha256")
+        .update(JSON.stringify([input.tenantId, reference])).digest("hex");
+      const after = { ...nextLicense, updatedAt: now.toISOString() };
+      const result = await this.repository.applyRenewal({
+        tenantId: input.tenantId, actorUserId: input.actorUserId, sourceIp: input.sourceIp,
+        action: input.action, eventId, before: currentLicense, after
+      });
+      if (result === "repeated") {
+        const latest = await this.repository.getLatestLicense(input.tenantId);
+        return { updated: false, repeated: true, action: input.action, before: currentLicense, after: latest ?? currentLicense };
+      }
+      await this.alerts.notify({
+        type: "PLATFORM_LICENSE_CHANGED", tenant, actor: input.actorUserId,
+        sourceIp: input.sourceIp, before: currentLicense, after
+      });
+      return { updated: true, action: input.action, before: currentLicense, after };
     }
 
     const after: PlatformLicense = { ...nextLicense, updatedAt: new Date().toISOString() };

@@ -6,7 +6,7 @@ import {runInNewContext} from 'node:vm';
 import ts from 'typescript';
 import * as React from 'react';
 import * as billingAccess from '../src/domain/policies/billing-access';
-function harness(kind:'users'|'company'|'billing'|'profile', permissions:string[]=['*']) {
+function harness(kind:'users'|'company'|'billing'|'profile', permissions:string[]=['*'], provider:'local'|'stripe'='stripe') {
  const names={users:'UsersPage',company:'CompanyProfilePage',billing:'PlanUpgradePage',profile:'ProfileSettingsPage'};
  const files={users:'users/users-page.tsx',company:'profile/company-profile-page.tsx',billing:'profile/plan-upgrade-page.tsx',profile:'profile/profile-settings-page.tsx'};
  let source=readFileSync(process.env.B09_BASELINE ? new URL('file://'+process.env.B09_BASELINE+'/frontend/src/presentation/pages/'+files[kind]) : new URL('../src/presentation/pages/'+files[kind],import.meta.url),'utf8');
@@ -28,7 +28,7 @@ function harness(kind:'users'|'company'|'billing'|'profile', permissions:string[
  if(id.endsWith('site-access-store'))return{useSiteAccessStore:()=>({revision:0,context:{canAssignSites:permissions.includes('*'),sites:[]}})};
  if(id.endsWith('site-context'))return{useCompanySiteView:()=>true};
  if(id.endsWith('auth-store'))return{useAuthStore:(fn:any)=>fn?fn({user}):{user}};
- if(id.endsWith('use-entitlements'))return{useEntitlements:()=>({can:()=>true,plan:'PRO',licenseStatus:'ACTIVE',provider:'stripe',loading:false})};
+ if(id.endsWith('use-entitlements'))return{useEntitlements:()=>({can:()=>true,plan:'PRO',licenseStatus:'ACTIVE',provider,loading:false})};
  if(id.endsWith('theme-manager'))return{getStoredTheme:()=> 'light',setTheme(){}};
  if(id.endsWith('auth-usecases'))return{authUseCases:api};if(id.endsWith('settings-usecases'))return{settingsUseCases:api};
  if(id.endsWith('users-usecases'))return{usersUseCases:api};if(id.endsWith('tenant-profile-usecases'))return{tenantProfileUseCases:api};if(id.endsWith('billing-usecases'))return{billingUseCases:api};
@@ -49,6 +49,12 @@ test('read-only users cannot create or invite from a stale handler',async()=>{co
 test('user creation serializes duplicate submissions and handles a rejected request',async()=>{const h=harness('users');const a=h.functions.onCreate(submit());const b=h.functions.onCreate(submit());assert.equal(h.pending.length,1);h.pending[0].reject(Error('Synthetic failure'));await a;await b});
 test('company does not fetch a profile without permission',async()=>{const h=harness('company',[]);const p=h.functions.loadProfile();assert.equal(h.pending.length,0);await p});
 test('company logo upload keeps unsaved company and branding edits',async()=>{const h=harness('company');const load=h.functions.loadProfile();h.pending[0].resolve({profile:{legalName:'Synthetic Mobility'},branding:{primaryColor:'#21375d'},legalSettings:{},completeness:{percentage:50,missing:[]}});await load;h.render();h.functions.updateField('tradeName','Unsaved QA');h.functions.updateField('primaryColor','#123456');h.render();const p=h.functions.onLogoChange({target:{files:[{name:'logo.png'}],value:'logo.png'}});assert.equal(h.pending.length,2);h.pending[1].resolve({profile:{tradeName:'Persisted'},branding:{primaryColor:'#21375d',logoUrl:'/synthetic/logo'},legalSettings:{},completeness:{percentage:50,missing:[]}});await p;h.render();assert.equal(h.functions.form.tradeName,'Unsaved QA');assert.equal(h.functions.form.primaryColor,'#123456')});
+test('a local administrator cannot start Stripe actions through a manual subscription',async()=>{
+ const h=harness('billing',['*'],'local');
+ await h.functions.openPaymentMethodSession();
+ await h.functions.openCustomerPortalSession();
+ assert.equal(h.pending.length,0);
+});
 test('non-manager cannot open Stripe payment or portal handlers',async()=>{const h=harness('billing',['billing:read']);const a=h.functions.openPaymentMethodSession(),b=h.functions.openCustomerPortalSession();assert.equal(h.pending.length,0);await a;await b});
 test('Stripe portal and card actions share a synchronous submission lock',async()=>{const h=harness('billing');const a=h.functions.openPaymentMethodSession();const b=h.functions.openCustomerPortalSession();assert.equal(h.pending.length,1);h.pending[0].reject(Error('Synthetic unavailable'));await a;await b});
 

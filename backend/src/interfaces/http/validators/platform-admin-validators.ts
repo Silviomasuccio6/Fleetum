@@ -45,6 +45,7 @@ export const updateTenantStatusSchema = z.object({
 });
 
 export const quickLicenseActionSchema = z.object({
+  renewalReference: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{2,63}$/).optional(),
   action: z.enum([
     "ACTIVATE_LICENSE",
     "SUSPEND_LICENSE",

@@ -26,6 +26,12 @@ class FakePlatformRepository implements PlatformAdminRepository {
   public audits: Array<{ action: string; details: Record<string, unknown> }> = [];
   public licensesWritten: PlatformLicense[] = [];
 
+  async applyRenewal(input: import("../src/domain/repositories/platform-admin-repository.js").ManualRenewal) {
+    await this.setLicense(input.tenantId, input.actorUserId, input.after);
+    await this.appendPlatformAudit({ ...input, action: "PLATFORM_LICENSE_QUICK_ACTION", resource: "tenant", details: {} });
+    return "applied" as const;
+  }
+
   async listTenants(): Promise<PlatformTenantRow[]> {
     return [];
   }
@@ -256,7 +262,8 @@ test("quick action renew updates license, writes audit and sends alert", async (
     tenantId: "cktnant111111111111111111",
     actorUserId: "platform-admin",
     sourceIp: "127.0.0.1",
-    action: "RENEW_30_DAYS"
+    action: "RENEW_30_DAYS",
+    renewalReference: "TEST-001"
   });
 
   assert.equal(result.updated, true);
