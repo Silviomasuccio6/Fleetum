@@ -47,14 +47,34 @@ export const getRequestUploadStagingDirectory = async (req: Request) => {
 export const createStagingFileName = (mimeType: string) =>
   `${crypto.randomUUID()}${trustedExtensionForMime(mimeType)}`;
 
+const hasDiskPath = (file: Express.Multer.File) =>
+  typeof file?.path === "string" && file.path.length > 0;
+
+// Only for disk uploads using Multer's array middleware. Grouped fields use a different contract.
+export const readUploadBatch = (req: Pick<Request, "files">) => {
+  const files = req.files ?? [];
+  if (!Array.isArray(files)) {
+    throw new AppError("Elenco file non valido", 400, "INVALID_UPLOAD_FILES");
+  }
+  for (const file of files) {
+    if (!hasDiskPath(file) || typeof file.mimetype !== "string" || typeof file.originalname !== "string") {
+      throw new AppError("File caricato non valido", 400, "INVALID_UPLOAD_FILES");
+    }
+  }
+  return { files, count: files.length };
+};
+
 export const requestUploadedFiles = (req: Request): Express.Multer.File[] => {
   const files: Express.Multer.File[] = [];
   if (req.file) files.push(req.file);
   if (Array.isArray(req.files)) files.push(...req.files);
   else if (req.files && typeof req.files === "object") {
-    for (const bucket of Object.values(req.files)) files.push(...bucket);
+    for (const bucket of Object.values(req.files)) {
+      if (Array.isArray(bucket)) files.push(...bucket);
+    }
   }
-  return Array.from(new Map(files.map((file) => [file.path, file])).values());
+  // Cleanup also runs after a rejected batch. Preserve the original error and remove staged files.
+  return Array.from(new Map(files.filter(hasDiskPath).map((file) => [file.path, file])).values());
 };
 
 export const cleanupUploadedFiles = async (files: Express.Multer.File[]) => {

@@ -12,6 +12,7 @@ import { validateUploadedFile } from "../../../infrastructure/storage/file-secur
 import {
   cleanupOnUploadFailure,
   cleanupRequestUploads,
+  readUploadBatch,
   withRequestUploadCleanup
 } from "../../../infrastructure/storage/upload-lifecycle.js";
 import {
@@ -161,7 +162,7 @@ export const uploadsRoutes = () => {
     cleanupOnUploadFailure(upload.array("files", 8)),
     uploadedHandler(async (req, res) => {
       const tenantId = req.auth!.tenantId;
-      const files = (req.files ?? []) as Express.Multer.File[];
+      const { files, count } = readUploadBatch(req);
       await secureFiles(files);
       await persistNewUploadedFiles({
         tenantId,
@@ -189,10 +190,10 @@ export const uploadsRoutes = () => {
         action: "DOCUMENT_UPLOAD",
         resource: "StoppagePhoto",
         resourceId: req.params.id,
-        details: { count: files.length, category: "stoppage_photo" }
+        details: { count, category: "stoppage_photo" }
       });
 
-      res.status(201).json({ uploaded: files.length });
+      res.status(201).json({ uploaded: count });
     })
   );
 
@@ -254,7 +255,7 @@ export const uploadsRoutes = () => {
     cleanupOnUploadFailure(upload.array("files", 8)),
     uploadedHandler(async (req, res) => {
       const tenantId = req.auth!.tenantId;
-      const files = (req.files ?? []) as Express.Multer.File[];
+      const { files, count } = readUploadBatch(req);
       await secureFiles(files);
       await persistNewUploadedFiles({
         tenantId,
@@ -282,10 +283,10 @@ export const uploadsRoutes = () => {
         action: "DOCUMENT_UPLOAD",
         resource: "VehiclePhoto",
         resourceId: req.params.id,
-        details: { count: files.length, category: "vehicle_photo" }
+        details: { count, category: "vehicle_photo" }
       });
 
-      res.status(201).json({ uploaded: files.length });
+      res.status(201).json({ uploaded: count });
     })
   );
 
@@ -517,7 +518,7 @@ export const uploadsRoutes = () => {
       try {
         const tenantId = req.auth!.tenantId;
         const maintenanceId = req.params.id;
-        const files = (req.files ?? []) as Express.Multer.File[];
+        const { files, count } = readUploadBatch(req);
         await secureFiles(files);
         const invoiceAnalyzableFiles = files.filter((file) => isInvoiceAnalyzableFile(file)).length;
 
@@ -556,7 +557,7 @@ export const uploadsRoutes = () => {
           action: "DOCUMENT_UPLOAD",
           resource: "VehicleMaintenanceAttachment",
           resourceId: maintenanceId,
-          details: { count: files.length, category: "maintenance_attachment", invoiceAnalyzableFiles }
+          details: { count, category: "maintenance_attachment", invoiceAnalyzableFiles }
         });
 
         backgroundOwnsStaging = true;
@@ -604,7 +605,7 @@ export const uploadsRoutes = () => {
 
         // Rispondiamo subito: l'analisi OCR/PDF avviene in background per evitare attese lunghe in UI.
         res.status(201).json({
-          uploaded: files.length,
+          uploaded: count,
           invoiceAnalyzableFiles,
           invoiceAnalysisQueued: invoiceAnalyzableFiles
         });
@@ -698,7 +699,7 @@ export const uploadsRoutes = () => {
         }
       }
 
-      const files = (req.files ?? []) as Express.Multer.File[];
+      const { files, count } = readUploadBatch(req);
       await secureFiles(files);
       await persistNewUploadedFiles({
         tenantId,
@@ -741,10 +742,10 @@ export const uploadsRoutes = () => {
         action: "DOCUMENT_UPLOAD",
         resource: "RentalCustomerAttachment",
         resourceId: customerId,
-        details: { count: files.length, category: category ?? "customer_attachment", linkedBooking: Boolean(bookingId) }
+        details: { count, category: category ?? "customer_attachment", linkedBooking: Boolean(bookingId) }
       });
 
-      res.status(201).json({ uploaded: files.length });
+      res.status(201).json({ uploaded: count });
     })
   );
 
