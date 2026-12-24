@@ -22,7 +22,7 @@ import {
   validateImageBufferMagic,
   validateUploadedFile
 } from "../../../infrastructure/storage/file-security.js";
-import { cleanupRequestUploads, withRequestUploadCleanup } from "../../../infrastructure/storage/upload-lifecycle.js";
+import { cleanupRequestUploads, readDocumentUploads, readSingleUpload, withRequestUploadCleanup } from "../../../infrastructure/storage/upload-lifecycle.js";
 import {
   compensateCommittedUpload,
   deleteRetiredPhysicalObject,
@@ -2870,7 +2870,7 @@ export class RentalBookingsController {
       assertCompanyResourceView(req.auth!.tenantId);
       const tenantId = req.auth!.tenantId;
       const actorUserId = req.auth?.userId;
-      const file = req.file as Express.Multer.File | undefined;
+      const file = await readSingleUpload(req);
       if (!file) throw new AppError("Logo mancante", 400, "MISSING_FILE");
       const validation = await validateUploadedFile(file.path, file.mimetype);
       file.size = validation.sizeBytes;
@@ -3007,18 +3007,6 @@ export class RentalBookingsController {
   };
 
   parseCustomerDocument = async (req: Request, res: Response) => {
-    const files: Express.Multer.File[] = [];
-    if (req.file) files.push(req.file as Express.Multer.File);
-
-    const incoming = req.files as Express.Multer.File[] | Record<string, Express.Multer.File[]> | undefined;
-    if (Array.isArray(incoming)) {
-      files.push(...incoming);
-    } else if (incoming && typeof incoming === "object") {
-      Object.values(incoming).forEach((bucket) => files.push(...bucket));
-    }
-
-    if (files.length === 0) throw new AppError("File documento mancante", 400, "MISSING_FILE");
-
     const parsedItems: Array<
       ParsedCustomerDocumentDraft & {
         fileName: string;
@@ -3029,6 +3017,9 @@ export class RentalBookingsController {
     const fallbackWarnings: string[] = [];
 
     try {
+      const files = await readDocumentUploads(req);
+      if (files.length === 0) throw new AppError("File documento mancante", 400, "MISSING_FILE");
+
       for (const file of files) {
         const validation = await validateUploadedFile(file.path, file.mimetype);
         file.size = validation.sizeBytes;

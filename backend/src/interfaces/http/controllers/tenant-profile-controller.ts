@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { TenantProfileService } from "../../../application/services/tenant-profile-service.js";
 import { validateUploadedFile } from "../../../infrastructure/storage/file-security.js";
-import { withRequestUploadCleanup } from "../../../infrastructure/storage/upload-lifecycle.js";
+import { readSingleUpload, withRequestUploadCleanup } from "../../../infrastructure/storage/upload-lifecycle.js";
 import { AppError } from "../../../shared/errors/app-error.js";
 import { tenantCompanyProfileSchema } from "../validators/tenant-profile-validators.js";
 import { assertCompanyResourceView, assertSharedCompanyResourceView } from "../../../infrastructure/auth/company-resource-access.js";
@@ -30,7 +30,7 @@ export class TenantProfileController {
 
   uploadLogo = async (req: Request, res: Response) => {
     await withRequestUploadCleanup(req, async () => {
-      const file = req.file;
+      const file = await readSingleUpload(req);
       if (!file) throw new AppError("Logo mancante", 400, "TENANT_LOGO_REQUIRED");
       const validation = await validateUploadedFile(file.path, file.mimetype);
       file.size = validation.sizeBytes;
@@ -41,7 +41,7 @@ export class TenantProfileController {
 
   uploadCompanyVerificationDocument = async (req: Request, res: Response) => {
     await withRequestUploadCleanup(req, async () => {
-      const file = req.file;
+      const file = await readSingleUpload(req);
       if (!file) throw new AppError("Visura camerale mancante", 400, "COMPANY_VERIFICATION_DOCUMENT_REQUIRED");
       const validation = await validateUploadedFile(file.path, file.mimetype);
       file.size = validation.sizeBytes;
