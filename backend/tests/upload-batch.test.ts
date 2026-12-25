@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { access, link, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { access, link, readFile, readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import type { Request } from "express";
@@ -84,15 +84,16 @@ test("a request can neither consume nor clean up another request's staged file",
   const owner = {} as Request;
   const other = {} as Request;
   await withRequestUploadCleanup(owner, async () => {
-    owner.file = await stage(owner, "shared.png", "file");
-    other.file = owner.file;
+    const original = await stage(owner, "shared.png", "file");
+    owner.file = { ...original };
+    other.file = { ...original };
     await assert.rejects(readSingleUpload(other), invalid);
     const ownDir = await getRequestUploadStagingDirectory(other);
     await stage(other, "shared.png", "file");
     await assert.rejects(withRequestUploadCleanup(other, () => readSingleUpload(other)), invalid);
     await assert.rejects(access(ownDir), { code: "ENOENT" });
-    assert.equal((await readSingleUpload(owner))?.path, owner.file.path);
-    assert.equal(await readFile(owner.file.path, "utf8"), "synthetic");
+    assert.equal((await readSingleUpload(owner))?.path, original.path);
+    assert.equal(await readFile(original.path, "utf8"), "synthetic");
   });
   await assert.rejects(readSingleUpload(owner), invalid);
 });
@@ -118,10 +119,11 @@ for (const kind of ["symlink", "hard link"] as const) {
     const other = {} as Request;
     await withRequestUploadCleanup(owner, async () => {
       const first = await stage(owner, "a.png", "file");
-      other.file = await stage(other, "b.png", "file");
-      await rm(other.file.path);
-      if (kind === "symlink") await symlink(first.path, other.file.path);
-      else await link(first.path, other.file.path);
+      const second = await stage(other, "b.png", "file");
+      other.file = { ...second };
+      await rm(second.path);
+      if (kind === "symlink") await symlink(first.path, second.path);
+      else await link(first.path, second.path);
       await assert.rejects(withRequestUploadCleanup(other, () => readSingleUpload(other)), invalid);
       assert.equal(await readFile(first.path, "utf8"), "synthetic");
     });
@@ -133,12 +135,14 @@ test("a replaced request directory cannot be consumed or recursively deleted", a
   const original = await getRequestUploadStagingDirectory(req);
   const moved = original + "-moved";
   try {
-    req.file = await stage(req, "sample.png", "file");
+    const sample = await stage(req, "sample.png", "file");
+    req.file = { ...sample };
     await rename(original, moved);
     await symlink(moved, original, "dir");
     await assert.rejects(readSingleUpload(req), invalid);
     await cleanupRequestUploads(req);
-    assert.equal(await readFile(req.file.path, "utf8"), "synthetic");
+    assert.equal(await readlink(original), moved);
+    assert.equal(await readFile(path.join(moved, sample.filename), "utf8"), "synthetic");
   } finally {
     await rm(original, { force: true });
     await rm(moved, { recursive: true, force: true });
