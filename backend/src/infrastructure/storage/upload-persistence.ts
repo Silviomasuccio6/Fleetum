@@ -394,6 +394,40 @@ export const persistNewBuffer = async <T = undefined>(input: {
   }
 };
 
+// Called after the link change, in the same serializable transaction. A default
+// template can inherit the branding key. Only the last owner retires the object.
+export const retireUnreferencedLogo = async (
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  key: string | null | undefined
+): Promise<string | null> => {
+  if (!key) return null;
+  const branding = await tx.tenantBranding.findFirst({
+    where: { tenantId, logoFilePath: key }, select: { id: true }
+  });
+  if (branding) return null;
+  const template = await tx.contractTemplate.findFirst({
+    where: { tenantId, logoFilePath: key, deletedAt: null }, select: { id: true }
+  });
+  if (template) return null;
+
+  const retired = await tx.storedFileObject.updateMany({
+    where: {
+      tenantId,
+      provider: storageProvider.name,
+      ...(storageProvider.name === "local"
+        ? { OR: [{ bucket: storageBucket() }, { bucket: null }] }
+        : { bucket: storageBucket() }),
+      storageKey: key,
+      resourceType: { in: ["TenantBranding", "ContractTemplateLogo", "ContractTemplate"] },
+      deletedAt: null
+    },
+    data: { deletedAt: new Date() }
+  });
+  // Unregistered historical files require reconciliation before physical deletion.
+  return retired.count > 0 ? key : null;
+};
+
 export const deleteRetiredPhysicalObject = async (input: { key: string; resourceType: string }) => {
   const cleanup = await cleanupPhysicalObjects([input.key], input.resourceType);
   return cleanup.failedKeys.length === 0;

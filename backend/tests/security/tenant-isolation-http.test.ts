@@ -1,4 +1,4 @@
-import { after, before, describe, it } from "node:test";
+import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import http from "node:http";
@@ -9,6 +9,7 @@ import sharp from "sharp";
 import { createApp } from "../../src/app.js";
 import { TenantProfileService } from "../../src/application/services/tenant-profile-service.js";
 import { prisma } from "../../src/infrastructure/database/prisma/client.js";
+import { retireUnreferencedLogo } from "../../src/infrastructure/storage/upload-persistence.js";
 import { uploadStagingRootForTests } from "../../src/infrastructure/storage/upload-lifecycle.js";
 import { storageProvider } from "../../src/infrastructure/storage/storage-provider.js";
 import { env } from "../../src/shared/config/env.js";
@@ -93,6 +94,7 @@ const cleanupTenant = async (tenantId: string) => {
   await prisma.bookingContractDelivery.deleteMany({ where: { tenantId } });
   await prisma.bookingContractEvent.deleteMany({ where: { tenantId } });
   await prisma.bookingContract.deleteMany({ where: { tenantId } });
+  await prisma.contractTemplate.deleteMany({ where: { tenantId } });
   await prisma.rentalBookingNote.deleteMany({ where: { tenantId } });
   await prisma.rentalCustomerAttachment.deleteMany({ where: { tenantId } });
   await prisma.rentalBookingPricingSnapshot.deleteMany({ where: { tenantId } });
@@ -566,6 +568,125 @@ describe("black-box HTTP tenant isolation", () => {
     } finally {
       await fs.rm(directory, { recursive: true, force: true });
     }
+  });
+
+  describe("logos shared by branding and contract templates", () => {
+    const company = "/tenant/branding/logo";
+    const contract = "/contract-templates/default/logo";
+
+    const uploadLogo = async (target: string, value: number) => {
+      const png = await sharp({
+        create: { width: 2, height: 2, channels: 4, background: { r: value, g: 100, b: 20, alpha: 1 } }
+      }).png().toBuffer();
+      const form = new FormData();
+      form.set("file", new Blob([new Uint8Array(png)], { type: "image/png" }), "logo.png");
+      const { response } = await multipartRequest(target, tenantB.token, form);
+      assert.equal(response.status, 201);
+    };
+
+    const removeLogo = async (target: string) => {
+      const { response } = await jsonRequest(target, tenantB.token, { method: "DELETE" });
+      assert.equal(response.status, 200);
+    };
+
+    const assertStored = async (key: string, active: boolean) => {
+      const object = await prisma.storedFileObject.findFirstOrThrow({
+        where: { tenantId: tenantB.tenantId, storageKey: key }
+      });
+      assert.equal(object.deletedAt === null, active);
+      assert.equal(await storageProvider.exists(key), active);
+    };
+
+    const inheritLogo = async () => {
+      const tenantId = tenantB.tenantId;
+      await uploadLogo(company, 10);
+      const { logoFilePath: key } = await prisma.tenantBranding.findUniqueOrThrow({ where: { tenantId } });
+      assert.ok(key);
+      const response = await jsonRequest("/contract-templates/default", tenantB.token);
+      assert.equal(response.response.status, 200);
+      const template = await prisma.contractTemplate.findFirstOrThrow({ where: { tenantId, isDefault: true } });
+      assert.equal(template.logoFilePath, key);
+      assert.equal(template.logoMimeType, "image/png");
+      return key;
+    };
+
+    afterEach(async () => {
+      await prisma.contractTemplate.deleteMany({ where: { tenantId: tenantB.tenantId } });
+    });
+
+    for (const [first, last] of [[contract, company], [company, contract]]) {
+      for (const action of ["replace", "remove"]) {
+        it(`${action} ${first} keeps the inherited logo readable until its last reference is removed`, async () => {
+          const key = await inheritLogo();
+          const original = await storageProvider.read(key);
+          if (action === "replace") await uploadLogo(first, 200);
+          else await removeLogo(first);
+          await assertStored(key, true);
+          assert.deepEqual(await storageProvider.read(key), original);
+          const tenantId = tenantB.tenantId;
+          const branding = await prisma.tenantBranding.findUniqueOrThrow({ where: { tenantId } });
+          const template = await prisma.contractTemplate.findFirstOrThrow({ where: { tenantId, isDefault: true } });
+          assert.equal(last === company ? branding.logoFilePath : template.logoFilePath, key);
+          const replacement = first === company ? branding.logoFilePath : template.logoFilePath;
+          if (action === "replace") {
+            assert.ok(replacement && replacement !== key);
+            await assertStored(replacement, true);
+          } else {
+            assert.equal(replacement, null);
+          }
+          await removeLogo(last);
+          await assertStored(key, false);
+          await removeLogo(last);
+          if (replacement) {
+            await assertStored(replacement, true);
+            await removeLogo(first);
+            await assertStored(replacement, false);
+          }
+        });
+      }
+    }
+
+    it("cannot retire another tenant's object and keeps the original on transaction rollback", async () => {
+      const key = await inheritLogo();
+      const tenantId = tenantB.tenantId;
+      await assert.rejects(prisma.$transaction(async (tx) => {
+        await tx.contractTemplate.updateMany({ where: { tenantId }, data: { logoFilePath: null } });
+        await tx.tenantBranding.update({ where: { tenantId }, data: { logoFilePath: null } });
+        assert.equal(await retireUnreferencedLogo(tx, tenantA.tenantId, key), null);
+        assert.equal(await retireUnreferencedLogo(tx, tenantId, key), key);
+        assert.equal(await retireUnreferencedLogo(tx, tenantId, key), null);
+        throw new Error("Synthetic rollback");
+      }, { isolationLevel: "Serializable" }), /Synthetic rollback/);
+      await assertStored(key, true);
+      await removeLogo(company);
+      await removeLogo(contract);
+      await assertStored(key, false);
+    });
+
+    it("initializes a single default template on concurrent first reads", async () => {
+      await uploadLogo(company, 40);
+      const tenantId = tenantB.tenantId;
+      const reads = await Promise.all([1, 2].map(() => jsonRequest("/contract-templates/default", tenantB.token)));
+      for (const result of reads) assert.equal(result.response.status, 200);
+      const templates = await prisma.contractTemplate.findMany({ where: { tenantId, isDefault: true } });
+      assert.equal(templates.length, 1);
+      const key = templates[0].logoFilePath;
+      assert.ok(key);
+      await removeLogo(company);
+      await assertStored(key, true);
+      await removeLogo(contract);
+      await assertStored(key, false);
+    });
+
+    it("preserves the logo while a non-default template still uses it", async () => {
+      const key = await inheritLogo();
+      await prisma.contractTemplate.create({
+        data: { tenantId: tenantB.tenantId, name: "Second", content: "Example", isDefault: false, logoFilePath: key }
+      });
+      await removeLogo(company);
+      await removeLogo(contract);
+      await assertStored(key, true);
+    });
   });
 
   it("does not leak cross-tenant data through stats and settings", async () => {
