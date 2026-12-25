@@ -22,12 +22,13 @@ import {
   validateImageBufferMagic,
   validateUploadedFile
 } from "../../../infrastructure/storage/file-security.js";
-import { cleanupRequestUploads, withRequestUploadCleanup } from "../../../infrastructure/storage/upload-lifecycle.js";
+import { cleanupRequestUploads, readDocumentUploads, readSingleUpload, withRequestUploadCleanup } from "../../../infrastructure/storage/upload-lifecycle.js";
 import {
   compensateCommittedUpload,
   deleteRetiredPhysicalObject,
   persistNewBuffer,
-  persistNewUploadedFiles
+  persistNewUploadedFiles,
+  retireUnreferencedLogo
 } from "../../../infrastructure/storage/upload-persistence.js";
 import { storageProvider } from "../../../infrastructure/storage/storage-provider.js";
 import { AppError } from "../../../shared/errors/app-error.js";
@@ -551,10 +552,6 @@ export class RentalBookingsController {
     return storageProvider.resolveLocalPath(filePath);
   }
 
-  private storageBucket() {
-    return storageProvider.name === "s3" ? env.S3_BUCKET ?? "s3" : "local";
-  }
-
   private extractContractSignatureDetails(details: Prisma.JsonValue | null | undefined): {
     signatureFilePath?: string;
     signatureMimeType?: string;
@@ -811,8 +808,6 @@ export class RentalBookingsController {
       companyVat: tenantBranding.companyVat || null,
       companyEmail: tenantBranding.companyEmail || null,
       companyPhone: tenantBranding.companyPhone || null,
-      logoFilePath: tenantBranding.logoFilePath,
-      logoFileName: tenantBranding.logoFileName,
       brandPrimary: tenantBranding.brandPrimary ?? "#21375d",
       brandAccent: tenantBranding.brandAccent ?? "#5d82c2",
       brandFont: tenantBranding.brandFont ?? "helvetica",
@@ -829,9 +824,27 @@ export class RentalBookingsController {
     });
     if (existing) return existing;
 
-    return prisma.contractTemplate.create({
-      data: await this.buildDefaultContractTemplateData(tenantId, userId)
+    const data = await this.buildDefaultContractTemplateData(tenantId, userId);
+    return prisma.$transaction((tx) => this.ensureDefaultTemplate(tx, data));
+  }
+
+  private async ensureDefaultTemplate(tx: Prisma.TransactionClient, data: Prisma.ContractTemplateUncheckedCreateInput) {
+    const { tenantId } = data;
+    await this.lockTransactionScope(tx, `fleetum:default-contract-template:${tenantId}`);
+    const existing = await tx.contractTemplate.findFirst({
+      where: { tenantId, isDefault: true, deletedAt: null },
+      orderBy: [{ updatedAt: "desc" }]
     });
+    if (existing) return existing;
+
+    // Read the logo at insertion time. A new row version prevents a concurrent
+    // serializable replacement from retiring a key using an outdated snapshot.
+    const [logo] = await tx.$queryRaw<Array<{ logoFilePath: string; logoFileName: string | null; logoMimeType: string | null }>>`
+      UPDATE "TenantBranding" SET "logoFilePath" = "logoFilePath"
+      WHERE "tenantId" = ${tenantId} AND "logoFilePath" IS NOT NULL
+      RETURNING "logoFilePath", "logoFileName", "logoMimeType"
+    `;
+    return tx.contractTemplate.create({ data: { ...data, ...logo } });
   }
 
   private async logContractEvent(input: {
@@ -2870,7 +2883,7 @@ export class RentalBookingsController {
       assertCompanyResourceView(req.auth!.tenantId);
       const tenantId = req.auth!.tenantId;
       const actorUserId = req.auth?.userId;
-      const file = req.file as Express.Multer.File | undefined;
+      const file = await readSingleUpload(req);
       if (!file) throw new AppError("Logo mancante", 400, "MISSING_FILE");
       const validation = await validateUploadedFile(file.path, file.mimetype);
       file.size = validation.sizeBytes;
@@ -2887,7 +2900,7 @@ export class RentalBookingsController {
             where: { id: template.id, tenantId, deletedAt: null }
           });
           if (!current) throw new AppError("Template contratto non trovato", 404, "NOT_FOUND");
-          const updated = await tx.contractTemplate.update({
+          await tx.contractTemplate.update({
             where: { id: current.id },
             data: {
               logoFilePath: upload.key,
@@ -2896,26 +2909,7 @@ export class RentalBookingsController {
               version: { increment: 1 }
             }
           });
-          if (current.logoFilePath && current.logoFilePath !== upload.key) {
-            await tx.storedFileObject.updateMany({
-              where: {
-                tenantId,
-                provider: storageProvider.name,
-                ...(storageProvider.name === "local"
-                  ? { OR: [{ bucket: this.storageBucket() }, { bucket: null }] }
-                  : { bucket: this.storageBucket() }),
-                storageKey: current.logoFilePath,
-                deletedAt: null
-              },
-              data: { deletedAt: new Date() }
-            });
-          }
-          return {
-            updated,
-            retiredKey: current.logoFilePath && current.logoFilePath !== upload.key
-              ? current.logoFilePath
-              : null
-          };
+          return { retiredKey: await retireUnreferencedLogo(tx, tenantId, current.logoFilePath) };
         }
       });
 
@@ -2950,21 +2944,7 @@ export class RentalBookingsController {
           version: { increment: 1 }
         }
       });
-      if (current.logoFilePath) {
-        await tx.storedFileObject.updateMany({
-          where: {
-            tenantId,
-            provider: storageProvider.name,
-            ...(storageProvider.name === "local"
-              ? { OR: [{ bucket: this.storageBucket() }, { bucket: null }] }
-              : { bucket: this.storageBucket() }),
-            storageKey: current.logoFilePath,
-            deletedAt: null
-          },
-          data: { deletedAt: new Date() }
-        });
-      }
-      return { updated, retiredKey: current.logoFilePath };
+      return { updated, retiredKey: await retireUnreferencedLogo(tx, tenantId, current.logoFilePath) };
     }, { isolationLevel: "Serializable" });
     if (result.retiredKey) {
       await deleteRetiredPhysicalObject({
@@ -3007,18 +2987,6 @@ export class RentalBookingsController {
   };
 
   parseCustomerDocument = async (req: Request, res: Response) => {
-    const files: Express.Multer.File[] = [];
-    if (req.file) files.push(req.file as Express.Multer.File);
-
-    const incoming = req.files as Express.Multer.File[] | Record<string, Express.Multer.File[]> | undefined;
-    if (Array.isArray(incoming)) {
-      files.push(...incoming);
-    } else if (incoming && typeof incoming === "object") {
-      Object.values(incoming).forEach((bucket) => files.push(...bucket));
-    }
-
-    if (files.length === 0) throw new AppError("File documento mancante", 400, "MISSING_FILE");
-
     const parsedItems: Array<
       ParsedCustomerDocumentDraft & {
         fileName: string;
@@ -3029,6 +2997,9 @@ export class RentalBookingsController {
     const fallbackWarnings: string[] = [];
 
     try {
+      const files = await readDocumentUploads(req);
+      if (files.length === 0) throw new AppError("File documento mancante", 400, "MISSING_FILE");
+
       for (const file of files) {
         const validation = await validateUploadedFile(file.path, file.mimetype);
         file.size = validation.sizeBytes;
@@ -3686,8 +3657,8 @@ export class RentalBookingsController {
       return;
     }
 
-    // Branding is read before opening the transaction. Any missing default template is
-    // created inside the booking transaction so contract setup cannot survive a rollback.
+    // Prepare the company details outside the transaction. The logo link and any new
+    // template are acquired together inside the booking transaction.
     const contractTemplateData = shouldGenerateContract
       ? await this.buildDefaultContractTemplateData(tenantId, userId, { ensureTenantDefaults: false })
       : null;
@@ -3718,17 +3689,7 @@ export class RentalBookingsController {
         returnAt: payload.returnAt
       }, tx);
 
-      let contractTemplate = null;
-      if (shouldGenerateContract && contractTemplateData) {
-        await this.lockTransactionScope(tx, `fleetum:default-contract-template:${tenantId}`);
-        contractTemplate = await tx.contractTemplate.findFirst({
-          where: { tenantId, isDefault: true, deletedAt: null },
-          orderBy: [{ updatedAt: "desc" }]
-        });
-        if (!contractTemplate) {
-          contractTemplate = await tx.contractTemplate.create({ data: contractTemplateData });
-        }
-      }
+      const contractTemplate = contractTemplateData ? await this.ensureDefaultTemplate(tx, contractTemplateData) : null;
 
       const code = await this.generateCode(tenantId, tx);
       const created = await tx.rentalBooking.create({

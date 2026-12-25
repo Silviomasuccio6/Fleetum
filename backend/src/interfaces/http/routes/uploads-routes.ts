@@ -12,6 +12,7 @@ import { validateUploadedFile } from "../../../infrastructure/storage/file-secur
 import {
   cleanupOnUploadFailure,
   cleanupRequestUploads,
+  readSingleUpload,
   readUploadBatch,
   withRequestUploadCleanup
 } from "../../../infrastructure/storage/upload-lifecycle.js";
@@ -162,7 +163,7 @@ export const uploadsRoutes = () => {
     cleanupOnUploadFailure(upload.array("files", 8)),
     uploadedHandler(async (req, res) => {
       const tenantId = req.auth!.tenantId;
-      const { files, count } = readUploadBatch(req);
+      const { files, count } = await readUploadBatch(req);
       await secureFiles(files);
       await persistNewUploadedFiles({
         tenantId,
@@ -255,7 +256,7 @@ export const uploadsRoutes = () => {
     cleanupOnUploadFailure(upload.array("files", 8)),
     uploadedHandler(async (req, res) => {
       const tenantId = req.auth!.tenantId;
-      const { files, count } = readUploadBatch(req);
+      const { files, count } = await readUploadBatch(req);
       await secureFiles(files);
       await persistNewUploadedFiles({
         tenantId,
@@ -354,7 +355,7 @@ export const uploadsRoutes = () => {
       });
       if (!vehicle) throw new AppError("Veicolo non trovato", 404, "NOT_FOUND");
 
-      const file = req.file as Express.Multer.File | undefined;
+      const file = await readSingleUpload(req);
       if (!file) throw new AppError("File libretto mancante", 400, "MISSING_FILE");
       await secureFiles([file]);
 
@@ -518,7 +519,7 @@ export const uploadsRoutes = () => {
       try {
         const tenantId = req.auth!.tenantId;
         const maintenanceId = req.params.id;
-        const { files, count } = readUploadBatch(req);
+        const { files, count } = await readUploadBatch(req);
         await secureFiles(files);
         const invoiceAnalyzableFiles = files.filter((file) => isInvoiceAnalyzableFile(file)).length;
 
@@ -699,7 +700,7 @@ export const uploadsRoutes = () => {
         }
       }
 
-      const { files, count } = readUploadBatch(req);
+      const { files, count } = await readUploadBatch(req);
       await secureFiles(files);
       await persistNewUploadedFiles({
         tenantId,

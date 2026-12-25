@@ -4,10 +4,9 @@ import { prisma } from "../../infrastructure/database/prisma/client.js";
 import { assertCompanyResourceView } from "../../infrastructure/auth/company-resource-access.js";
 import {
   deleteRetiredPhysicalObject,
-  persistNewUploadedFiles
+  persistNewUploadedFiles,
+  retireUnreferencedLogo
 } from "../../infrastructure/storage/upload-persistence.js";
-import { storageProvider } from "../../infrastructure/storage/storage-provider.js";
-import { env } from "../../shared/config/env.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import {
   normalizeItalianVatNumber,
@@ -45,10 +44,6 @@ const profileRequiredKeys = [
 ] as const;
 
 export class TenantProfileService {
-  private storageBucket() {
-    return storageProvider.name === "s3" ? env.S3_BUCKET ?? "s3" : "local";
-  }
-
   private validateBusinessRules(input: Partial<TenantCompanyProfileInput | SignupCompanyInput>) {
     const errors = validateCompanyRegistrationDraft({
       country: input.country,
@@ -341,21 +336,6 @@ export class TenantProfileService {
           }
         });
 
-        if (current?.logoFilePath && current.logoFilePath !== upload.key) {
-          await tx.storedFileObject.updateMany({
-            where: {
-              tenantId,
-              provider: storageProvider.name,
-              ...(storageProvider.name === "local"
-                ? { OR: [{ bucket: this.storageBucket() }, { bucket: null }] }
-                : { bucket: this.storageBucket() }),
-              storageKey: current.logoFilePath,
-              deletedAt: null
-            },
-            data: { deletedAt: new Date() }
-          });
-        }
-
         await tx.auditLog.create({
           data: {
             tenantId,
@@ -375,12 +355,7 @@ export class TenantProfileService {
             data: { profileCompletedAt: completeness.completed ? new Date() : null }
           });
         }
-        return {
-          branding,
-          retiredKey: current?.logoFilePath && current.logoFilePath !== upload.key
-            ? current.logoFilePath
-            : null
-        };
+        return { retiredKey: await retireUnreferencedLogo(tx, tenantId, current?.logoFilePath) };
       }
     });
 
@@ -444,20 +419,6 @@ export class TenantProfileService {
         where: { tenantId },
         data: { logoFilePath: null, logoFileName: null, logoMimeType: null }
       });
-      if (current.logoFilePath) {
-        await tx.storedFileObject.updateMany({
-          where: {
-            tenantId,
-            provider: storageProvider.name,
-            ...(storageProvider.name === "local"
-              ? { OR: [{ bucket: this.storageBucket() }, { bucket: null }] }
-              : { bucket: this.storageBucket() }),
-            storageKey: current.logoFilePath,
-            deletedAt: null
-          },
-          data: { deletedAt: new Date() }
-        });
-      }
       await tx.tenantProfile.updateMany({ where: { tenantId }, data: { profileCompletedAt: null } });
       await tx.auditLog.create({
         data: {
@@ -469,7 +430,7 @@ export class TenantProfileService {
           details: {}
         }
       });
-      return current.logoFilePath;
+      return retireUnreferencedLogo(tx, tenantId, current.logoFilePath);
     }, { isolationLevel: "Serializable" });
     if (retiredKey) {
       await deleteRetiredPhysicalObject({ key: retiredKey, resourceType: "TenantBranding" });

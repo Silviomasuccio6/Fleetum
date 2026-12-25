@@ -14,7 +14,12 @@ const createDiskUpload = (allowedMime: Set<string>, limits: { fileSizeMb: number
           (error) => cb(error as Error, "")
         );
       },
-      filename: (_req, file, cb) => cb(null, createStagingFileName(file.mimetype))
+      filename: (req, file, cb) => {
+        void createStagingFileName(req, file).then(
+          (name) => cb(null, name),
+          (error) => cb(error as Error, "")
+        );
+      }
     }),
     limits: { fileSize: mb(limits.fileSizeMb), files: limits.files },
     fileFilter: (_req, file, cb) => {
