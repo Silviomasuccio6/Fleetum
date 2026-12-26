@@ -117,6 +117,15 @@ describe("Platform credential transitions on isolated PostgreSQL", () => {
   });
 
   it("issues one login and one reset result, revokes old access, then accepts the new password", async () => {
+    const { verifyPlatformTrustedDevice } = await import("../../src/interfaces/http/middlewares/platform-ip-allowlist.js");
+    const { setPlatformTrustedDeviceCookie, PLATFORM_TRUSTED_DEVICE_COOKIE } =
+      await import("../../src/interfaces/http/utils/platform-trusted-device-cookies.js");
+    const accepted = (value: string, agent?: string) =>
+      verifyPlatformTrustedDevice({ headers: {
+        cookie: PLATFORM_TRUSTED_DEVICE_COOKIE + "=" + value, "user-agent": agent
+      } } as any, ip);
+    let sealed = "";
+    let legacy = "";
     const login = async (value: string) => {
       await service.login({ email, ip, password: value });
       const args = { email, ip, password: value, otp: mailCode, trustDevice: true };
@@ -127,6 +136,12 @@ describe("Platform credential transitions on isolated PostgreSQL", () => {
       assert.equal(failures[0].reason.code, "PLATFORM_OTP_EXPIRED");
       const reply = successes[0].value;
       assert.ok("token" in reply && reply.token);
+      assert.ok("trustedDevice" in reply && reply.trustedDevice);
+      legacy = reply.trustedDevice.cookieValue;
+      setPlatformTrustedDeviceCookie({
+        cookie: (_name: string, wire: string) => { sealed = wire; }
+      } as any, legacy, reply.trustedDevice.expiresAt);
+      assert.ok(sealed.startsWith("fc1.") && sealed !== legacy);
       return reply.token;
     };
     const resetArgs = async () => {
@@ -136,6 +151,14 @@ describe("Platform credential transitions on isolated PostgreSQL", () => {
     const oldSession = await login(password);
     assert.equal(await sessionError(oldSession), null);
     assert.equal(await db.platformTrustedDevice.count({ where: { revokedAt: null } }), 1);
+    assert.equal(await accepted(sealed), true);
+    assert.equal(await accepted(legacy), true);
+    assert.equal(await accepted(sealed, "different QA browser"), false);
+    const device = await db.platformTrustedDevice.findFirstOrThrow({ where: { revokedAt: null } });
+    await db.platformTrustedDevice.update({ where: { id: device.id }, data: { expiresAt: new Date(0) } });
+    assert.equal(await accepted(sealed), false);
+    assert.equal(await accepted(legacy), false);
+    await db.platformTrustedDevice.update({ where: { id: device.id }, data: { expiresAt: device.expiresAt } });
     const previous = await service.verifyPasswordReset(await resetArgs());
     const args = await resetArgs();
     const exchange = await Promise.allSettled([service.verifyPasswordReset(args), service.verifyPasswordReset(args)]);
@@ -158,6 +181,8 @@ describe("Platform credential transitions on isolated PostgreSQL", () => {
     ] } }), 0);
     await assert.rejects(service.confirmPasswordReset({ ...confirm, resetToken: previous.resetToken }), { code: "PLATFORM_PASSWORD_RESET_TOKEN_EXPIRED" });
     assert.equal(await sessionError(oldSession), "PLATFORM_SESSION_REVOKED");
+    assert.equal(await accepted(sealed), false);
+    assert.equal(await accepted(legacy), false);
     await assert.rejects(service.login({ email, ip, password }), { code: "UNAUTHORIZED" });
     assert.equal(await sessionError(await login(nextPassword)), null);
   });

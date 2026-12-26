@@ -511,10 +511,9 @@ test("Google authorization uses PKCE S256 and an OIDC nonce, while Apple uses it
 });
 
 test("OAuth correlation cookies are scoped, expiring, and use provider-compatible security attributes", (t) => {
-  const originalNodeEnv = env.NODE_ENV;
-  t.after(() => {
-    (env as any).NODE_ENV = originalNodeEnv;
-  });
+  const original = { NODE_ENV: env.NODE_ENV, GOOGLE_REDIRECT_URI: env.GOOGLE_REDIRECT_URI };
+  t.after(() => { Object.assign(env, original); });
+  env.GOOGLE_REDIRECT_URI = "http://localhost:4200/api/auth/google/callback";
 
   const expiresAt = new Date("2026-09-10T12:10:00.000Z");
   const cookieState = "state-for-cookie-options-test";
@@ -546,6 +545,28 @@ test("OAuth correlation cookies are scoped, expiring, and use provider-compatibl
   assert.equal(productionResponse.cookies[0].options.sameSite, "none");
   assert.equal(productionResponse.cookies[0].options.path, "/api/auth/apple/callback");
   assert.equal(productionResponse.cookies[0].options.expires, expiresAt);
+});
+
+test("Google correlation is secure except for an explicit local HTTP callback outside production", t => {
+  const original = { NODE_ENV: env.NODE_ENV, GOOGLE_REDIRECT_URI: env.GOOGLE_REDIRECT_URI };
+  t.after(() => { Object.assign(env, original); });
+  const until = new Date(Date.now() + 60_000);
+  for (const [mode, callback, secure] of [
+    ["test", "http://127.0.0.1:4200", false],
+    ["development", "http://[::1]:4200", false],
+    ["production", "http://localhost:4200", true],
+    ["production", "https://api.example.invalid", true],
+    ["development", "https://localhost:4200", true],
+    ["development", "http://api.example.invalid", true],
+    ["test", "invalid", true]
+  ] as const) {
+    Object.assign(env, { NODE_ENV: mode, GOOGLE_REDIRECT_URI: callback });
+    const recorder = responseRecorder();
+    setOAuthCorrelationCookie(recorder.response, "google", "synthetic-state", "synthetic-binding", until);
+    assert.deepEqual(recorder.cookies[0].options, {
+      httpOnly: true, secure, sameSite: "lax", path: "/api/auth/google/callback", expires: until
+    });
+  }
 });
 
 test("Google token exchange sends the persisted verifier and rejects a mismatched nonce", async (t) => {

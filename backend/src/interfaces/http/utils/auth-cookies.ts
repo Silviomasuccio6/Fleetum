@@ -52,19 +52,24 @@ export const getOAuthCorrelationCookieName = (
   state: string
 ) => `${OAUTH_COOKIE_NAMES[provider]}_${crypto.createHash("sha256").update(state).digest("hex").slice(0, 20)}`;
 
-const oauthCorrelationCookieOptions = (provider: keyof typeof OAUTH_COOKIE_NAMES, expiresAt?: Date) => {
-  const appleCrossSitePost = provider === "apple";
-  const secure = appleCrossSitePost || isSecure();
-  return {
-    httpOnly: true,
-    secure,
-    // Apple's required form_post callback is cross-site. SameSite=None lets it
-    // carry the browser binding and therefore also requires HTTPS/Secure.
-    sameSite: appleCrossSitePost ? ("none" as const) : sameSite,
-    path: `/api/auth/${provider}/callback`,
-    ...(expiresAt ? { expires: expiresAt } : {})
-  };
+type OAuthProvider = keyof typeof OAUTH_COOKIE_NAMES;
+
+const secureOAuthCookie = (provider: OAuthProvider) => {
+  // Apple's cross-site POST needs Secure even during local tests. Only Google's
+  // explicit loopback HTTP callback may use a development cookie over HTTP.
+  if (provider === "apple" || !["development", "test"].includes(env.NODE_ENV)) return true;
+  try {
+    const callback = new URL(env.GOOGLE_REDIRECT_URI);
+    return callback.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(callback.hostname);
+  } catch {
+    return true;
+  }
 };
+
+const oauthScope = (provider: OAuthProvider) => ({
+  sameSite: provider === "apple" ? ("none" as const) : sameSite,
+  path: "/api/auth/" + provider + "/callback"
+});
 
 export const setOAuthCorrelationCookie = (
   res: Response,
@@ -76,7 +81,7 @@ export const setOAuthCorrelationCookie = (
   res.cookie(
     getOAuthCorrelationCookieName(provider, state),
     browserBinding,
-    oauthCorrelationCookieOptions(provider, expiresAt)
+    { ...oauthScope(provider), httpOnly: true, secure: secureOAuthCookie(provider), expires: expiresAt }
   );
 };
 
@@ -85,7 +90,9 @@ export const clearOAuthCorrelationCookie = (
   provider: keyof typeof OAUTH_COOKIE_NAMES,
   state: string
 ) => {
-  res.clearCookie(getOAuthCorrelationCookieName(provider, state), oauthCorrelationCookieOptions(provider));
+  res.clearCookie(getOAuthCorrelationCookieName(provider, state), {
+    ...oauthScope(provider), httpOnly: true, secure: secureOAuthCookie(provider)
+  });
 };
 
 export const getOAuthCorrelationCookie = (

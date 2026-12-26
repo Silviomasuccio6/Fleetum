@@ -206,3 +206,28 @@ test("platform login can create a trusted device only after a valid OTP", async 
   assert.equal(fixture.getTrustedDevices().length, 1);
   assert.equal(fixture.getSecurityEvents().some((event) => event.action === "PLATFORM_TRUSTED_DEVICE_CREATED"), true);
 });
+
+test("Platform stores a per-challenge reset verifier and refuses an obsolete or expired challenge", async () => {
+  const fixture = makeService();
+  const email = env.PLATFORM_ADMIN_EMAIL;
+  const ip = "127.0.0.1";
+  await fixture.service.requestPasswordReset({ email: email.toUpperCase(), ip });
+  const otp = fixture.sentMessages.at(-1)?.text.match(/: (\d{6})/)?.[1];
+  assert.ok(otp);
+  const { resetToken } = await fixture.service.verifyPasswordReset({ email, ip, otp });
+  const row = [...fixture.otps.values()].find(record => record.key.startsWith("password-reset-token:"));
+  assert.ok(row);
+  const jti = row.key.slice("password-reset-token:".length);
+  assert.ok(jti);
+  const reference = crypto.scryptSync(resetToken, "fleetum:platform:reset:v1:" + jti, 32).toString("hex");
+  assert.ok(row.codeHash === reference);
+  const request = { resetToken, ip, newPassword: "synthetic-password-for-local-test-only" };
+  const expected = row.codeHash;
+  row.codeHash = "0".repeat(64);
+  await assert.rejects(fixture.service.confirmPasswordReset(request), { code: "PLATFORM_PASSWORD_RESET_TOKEN_INVALID" });
+  row.codeHash = expected;
+  row.expiresAt = new Date(0);
+  await assert.rejects(fixture.service.confirmPasswordReset(request), { code: "PLATFORM_PASSWORD_RESET_TOKEN_EXPIRED" });
+  assert.equal(fixture.getPasswordHash(), null);
+  assert.equal(fixture.getLoginSuccesses(), 0);
+});

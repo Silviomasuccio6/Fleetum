@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { withPlatformOtpTransaction } from "./platform-otp-store.js";
+import { promisify } from "node:util";
 import { assertNewPasswordLength } from "../../shared/security/new-password.js";
 import jwt from "jsonwebtoken";
 import { Prisma } from "@prisma/client";
@@ -97,12 +98,21 @@ const csvEscape = (value: unknown) => {
   return `"${formulaSafe.replace(/"/g, '""')}"`;
 };
 
-const hashForSafeCompare = (value: string) => crypto.createHash("sha256").update(value).digest();
-
+// The API accepts emails up to 320 characters. Compare fixed-size buffers
+// including byte length so padding cannot make different inputs equal.
+const comparisonBytes = 320 * 4;
+const comparisonBuffer = (value: string) => {
+  const size = Buffer.byteLength(value);
+  if (size > comparisonBytes) return null;
+  const bytes = Buffer.alloc(comparisonBytes + 2);
+  bytes.writeUInt16BE(size);
+  bytes.write(value, 2, "utf8");
+  return bytes;
+};
 const constantTimeEqual = (left: string, right: string) => {
-  const leftHash = hashForSafeCompare(left);
-  const rightHash = hashForSafeCompare(right);
-  return crypto.timingSafeEqual(leftHash, rightHash);
+  const a = comparisonBuffer(left);
+  const b = comparisonBuffer(right);
+  return a !== null && b !== null && crypto.timingSafeEqual(a, b);
 };
 
 const PLATFORM_OTP_TTL_MS = 8 * 60 * 1000;
@@ -121,9 +131,15 @@ type PlatformPasswordResetTokenPayload = jwt.JwtPayload & {
 
 const createOtpKey = (email: string, purpose: PlatformOtpPurpose) => `${purpose}:${email}`;
 const createPasswordResetTokenKey = (jti: string) => `password-reset-token:${jti}`;
-const hashPasswordResetToken = (token: string) => crypto.createHash("sha256").update(token).digest("hex");
+// Bind the entire signed token to its unique random ID. Derive asynchronously
+// after OTP verification or after checking the signed, unexpired challenge.
+const scrypt = promisify(crypto.scrypt);
+const hashPasswordResetToken = async (token: string, jti: string) => {
+  const verifier = await scrypt(token, "fleetum:platform:reset:v1:" + jti, 32);
+  return (verifier as Buffer).toString("hex");
+};
 
-const createPasswordResetToken = (email: string) => {
+const createPasswordResetToken = async (email: string) => {
   const jti = crypto.randomUUID();
   const expiresAt = new Date(Date.now() + PLATFORM_PASSWORD_RESET_TOKEN_TTL_MS);
   const token = jwt.sign(
@@ -138,7 +154,7 @@ const createPasswordResetToken = (email: string) => {
 
   return {
     token,
-    tokenHash: hashPasswordResetToken(token),
+    tokenHash: await hashPasswordResetToken(token, jti),
     key: createPasswordResetTokenKey(jti),
     expiresAt
   };
@@ -465,7 +481,7 @@ export class PlatformAdminService {
     const result = await this.authStore.withOtpTransaction(async tx => {
       const status = await tx.consume(createOtpKey(email, "password-reset"), hash);
       if (status !== "accepted") return { status } as const;
-      const token = createPasswordResetToken(email);
+      const token = await createPasswordResetToken(email);
       await tx.putChallenge({ key: token.key, codeHash: token.tokenHash, expiresAt: token.expiresAt });
       return { status, token: token.token } as const;
     });
@@ -498,7 +514,7 @@ export class PlatformAdminService {
       throw new AppError("Sessione recupero password scaduta. Richiedi un nuovo codice OTP.", 401, "PLATFORM_PASSWORD_RESET_TOKEN_EXPIRED");
     }
 
-    const tokenHash = hashPasswordResetToken(input.resetToken);
+    const tokenHash = await hashPasswordResetToken(input.resetToken, payload.jti);
     if (!constantTimeEqual(tokenHash, challenge.codeHash)) {
       throw new AppError("Sessione recupero password non valida. Richiedi un nuovo codice OTP.", 401, "PLATFORM_PASSWORD_RESET_TOKEN_INVALID");
     }
