@@ -1,3 +1,5 @@
+import {SecondStep} from "../../../application/services/account-access.js";
+import {saveSecond} from "../utils/factor-cookie.js";
 import { Request, Response } from "express";
 import { z } from "zod";
 import { AcceptInviteUseCase } from "../../../application/usecases/auth/accept-invite-usecase.js";
@@ -70,11 +72,17 @@ export class AuthController {
       setCsrfCookie(res, csrfToken);
       await this.authThreatDetectionService.onSuccess(req.ip, input.email);
       res.json({
-        refreshExpiresAt: result.refreshExpiresAt,
+        ...(result.mustEnroll?{mustEnroll:true}:{}),refreshExpiresAt: result.refreshExpiresAt,
         user: result.user,
         csrfToken
       });
     } catch (error) {
+      if(error instanceof SecondStep){
+        saveSecond(res,error.ticket);
+        res.setHeader("Cache-Control","no-store");
+        res.status(202).json({requiresSecondFactor:true});
+        return;
+      }
       await this.authThreatDetectionService.onFailure(req.ip, input.email);
       throw error;
     }
@@ -272,7 +280,19 @@ export class AuthController {
         userAgent: req.headers["user-agent"]
       };
 
-      const session = await this.loginUseCase.executeTrustedEmail(identity.email, context);
+      const continuation = (step:string)=>{
+        const url=new URL("/login",env.APP_URL);
+        url.searchParams.set("step",step);
+        if(statePayload.returnTo) url.searchParams.set("next",statePayload.returnTo);
+        res.redirect(url.toString());
+      };
+      const session=await this.loginUseCase.executeTrustedEmail(identity.email,context).catch(e=>{
+        if(!(e instanceof SecondStep)) throw e;
+        saveSecond(res,e.ticket);
+        continuation("factor");
+        return null;
+      });
+      if(!session) return;
       const payload = new URLSearchParams();
       payload.set("refreshExpiresAt", session.refreshExpiresAt);
       payload.set("user", Buffer.from(JSON.stringify(session.user), "utf-8").toString("base64url"));
@@ -281,6 +301,7 @@ export class AuthController {
       setAccessCookie(res, session.token);
       setRefreshCookie(res, session.refreshToken, session.refreshExpiresAt);
       setCsrfCookie(res, csrfToken);
+      if(session.mustEnroll){continuation("enroll");return;}
       const target = new URL(env.OAUTH_CALLBACK_URL);
       target.hash = payload.toString();
       res.redirect(target.toString());

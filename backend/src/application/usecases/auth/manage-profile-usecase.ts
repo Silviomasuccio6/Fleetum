@@ -1,3 +1,4 @@
+import {changed} from "../../services/account-factors.js";
 import { assertNewPasswordLength } from "../../../shared/security/new-password.js";
 import bcrypt from "bcryptjs";
 import { prisma } from "../../../infrastructure/database/prisma/client.js";
@@ -53,6 +54,7 @@ export class ManageProfileUseCase {
       if (updated.count !== 1) throw conflict();
 
       const now = new Date();
+      await changed(tx,{userId,tenantId},"Password modificata");
       await tx.passwordResetToken.updateMany({
         where: { userId, usedAt: null },
         data: { usedAt: now }

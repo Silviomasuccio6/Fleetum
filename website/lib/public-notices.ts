@@ -4,8 +4,18 @@ export const publicNotices = {
     "eyebrow": "Privacy",
     "title": "Informativa sulla privacy",
     "intro": "Silvio Masuccio è il titolare per le visite al sito, le richieste di informazioni, gli inviti e la gestione degli accessi a Fleetum. Per domande o per esercitare i tuoi diritti puoi scrivergli direttamente.",
-    "revision": "2026-12-19",
+    "revision": "2026-12-26",
     "items": [
+      [
+        "Accesso protetto e Passkey",
+        "Per autenticarti, prevenire usi indebiti e consentirti di revocare gli accessi, trattiamo le credenziali e gli eventi di sicurezza nel legittimo interesse a proteggere il servizio e i suoi utenti. Durante il collaudo, solo i profili abilitati possono aggiungere una Passkey o un’app di autenticazione. Il dispositivo verifica il PIN o la biometria. Fleetum riceve l’identificativo della Passkey, la chiave pubblica, il nome scelto, il contatore, i metodi di trasporto e le date di registrazione e utilizzo. Impronte, immagini del volto e chiavi private non sono inviate a Fleetum. La sincronizzazione dipende dal gestore delle credenziali scelto sul dispositivo e dalle sue condizioni.",
+        "accesso-protetto"
+      ],
+      [
+        "Codici, dispositivi e durata",
+        "Conserviamo il segreto dell’app di autenticazione cifrato finché il metodo è attivo, le impronte dei codici di riserva fino all’uso, sostituzione o disattivazione e le chiavi pubbliche fino alla revoca. Elimina dal tuo dispositivo anche la credenziale rimossa. L’elenco dei dispositivi è ricavato dal browser della sessione e può essere impreciso. In Profilo → Sicurezza puoi leggere gli ultimi 60 eventi e segnalare accessi inattesi. I profili abilitati possono gestire gli avvisi di sicurezza via email. Lo storico dedicato è eliminato dopo 90 giorni al primo ciclo utile. Le richieste di verifica scadono dopo 5 minuti. Registri tecnici, email e copie di sicurezza hanno cicli distinti, descritti sotto. Per assistenza o per esercitare i diritti scrivi a info@fleetum.it senza allegare codici o password.",
+        "eventi-sicurezza"
+      ],
       [
         "Richieste di informazioni e demo",
         "Usiamo nome, email di lavoro e azienda per rispondere alla tua richiesta. Puoi indicare il piano, la dimensione della flotta, il telefono e un messaggio. Per fissare una demo scegli anche il giorno e la fascia oraria. Senza i dati richiesti non possiamo ricevere il modulo. Al momento dell’invio registriamo la richiesta e prepariamo un’email per il titolare. Non inserire dati dei conducenti, documenti o credenziali.",
@@ -87,8 +97,13 @@ export const publicNotices = {
     "eyebrow": "Cookie",
     "title": "Cookie e preferenze",
     "intro": "Qui puoi capire cosa viene salvato nel browser sul sito pubblico e nell’app. Puoi chiedere informazioni, accettare un invito e accedere anche se scegli solo gli strumenti necessari.",
-    "revision": "2026-12-22",
+    "revision": "2026-12-26",
     "items": [
+      [
+        "Accesso e verifiche temporanee",
+        "L’API usa cookie tecnici di sessione (fermi_access, fermi_refresh), protezione dei moduli (fermi_csrf) e, per la verifica in due passaggi e le Passkey, cookie temporanei con prefisso __Host-fleetum_ e durata massima di 5 minuti. Collegano il browser alla singola operazione e sono separati dalle statistiche facoltative. Il rinnovo della sessione scade dopo 30 giorni da ciascun rinnovo, salvo limiti aziendali, revoca o uscita anticipata. La Passkey è gestita dal dispositivo o dal gestore di credenziali e non è un cookie.",
+        "cookie-accesso"
+      ],
       [
         "La tua scelta",
         "Alla prima visita, accetta le statistiche, rifiuta quelle facoltative o apri Personalizza. La X conserva solo il necessario al primo ingresso. Se riapri le preferenze, uscire senza salvare conserva la scelta precedente. Sito (fleetum.it) e app (app.fleetum.it) memorizzano le scelte separatamente. Silvio Masuccio è il titolare del trattamento.",

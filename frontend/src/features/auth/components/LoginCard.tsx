@@ -1,3 +1,5 @@
+import {KeyLogin, FactorLogin, type SignedIn} from "../../security/access";
+import {Center} from "../../security/Center";
 import { getDemoHref } from "../../../presentation/routes/public-home";
 import { FormEvent, MouseEvent as ReactMouseEvent, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -67,6 +69,7 @@ export const LoginCard = () => {
 
   const returnTo = getPostLoginReturnTo(`?${searchParams.toString()}`);
   const welcome = searchParams.get("welcome");
+  const passkeyLogin = typeof window !== "undefined" && (window.location?.hostname === "localhost" || searchParams.get("passkey")==="1");
   const [email, setEmail] = useState(searchParams.get("email") ?? "");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
@@ -92,7 +95,7 @@ export const LoginCard = () => {
   };
 
   const handleTilt = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (!cardRef.current) return;
+    if (!cardRef.current || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const rect = cardRef.current.getBoundingClientRect();
     const x = (event.clientX - rect.left) / rect.width - 0.5;
     const y = (event.clientY - rect.top) / rect.height - 0.5;
@@ -101,14 +104,24 @@ export const LoginCard = () => {
   };
 
   const resetTilt = () => {
-    if (!cardRef.current) return;
+    if (!cardRef.current || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     cardRef.current.style.transform = "perspective(900px) rotateY(0deg) rotateX(0deg)";
     cardRef.current.style.transition = "transform 500ms cubic-bezier(0.23,1,0.32,1)";
   };
 
+  const [step,stage]=useState(searchParams.get("step")??"");
+  const complete=(result:SignedIn)=>{
+    if(result.mustEnroll){setPassword("");stage("enroll");return;}
+      setSession(result.user, remember);
+      prefetchPrimaryTenantRoutes();
+      setSuccess(true);
+      window.setTimeout(() => navigate(returnTo, { replace: true }), 450);
+  };
+  if(step==="enroll")return <div className="f-enroll"><Center enroll/></div>;
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError(null);
+    if(loading||success)return;
 
     if (!isValidEmail(email) || password.length < 8) {
       triggerShake();
@@ -118,10 +131,8 @@ export const LoginCard = () => {
     setLoading(true);
     try {
       const result = await authUseCases.login({ email, password });
-      setSession(result.user, remember);
-      prefetchPrimaryTenantRoutes();
-      setSuccess(true);
-      window.setTimeout(() => navigate(returnTo, { replace: true }), 450);
+      if (result.requiresSecondFactor) {setPassword("");stage("factor");return;}
+      complete(result);
     } catch (error) {
       setFormError((error as Error).message || "Credenziali non valide");
       triggerShake();
@@ -147,13 +158,14 @@ export const LoginCard = () => {
         <AuthBackToWebsite />
         <div className="premium-login-card-head">
           <img className="premium-login-card-logo premium-login-card-logo--image" src="/brand/fleetum-symbol-color.svg" alt="Fleetum" />
-          <h2>Bentornato</h2>
-          <p>Accedi al tuo workspace</p>
+          <h2>{step==="factor"?"Verifica in due passaggi":"Bentornato"}</h2>
+          {step!=="factor"&&<p>Accedi al tuo workspace</p>}
         </div>
 
 
-        <form onSubmit={onSubmit} className="premium-login-form" noValidate>
+        {step==="factor"?<FactorLogin complete={complete} cancel={()=>{stage("");setFormError(null);}}/>:<form onSubmit={onSubmit} className="premium-login-form" noValidate>
           <div className="premium-login-social-grid premium-login-social-grid--single">
+            {passkeyLogin && <KeyLogin complete={complete} error={setFormError} disabled={loading||success}/>}
             <button
               type="button"
               data-cursor="hover"
@@ -190,7 +202,7 @@ export const LoginCard = () => {
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               placeholder="nome@azienda.com"
-              autoComplete="email"
+              autoComplete={passkeyLogin ? "username webauthn" : "username"}
             />
           </div>
           {emailError && <p className="premium-login-error">{emailError}</p>}
@@ -211,7 +223,7 @@ export const LoginCard = () => {
             <button
               type="button"
               data-cursor="hover"
-              className="premium-login-eye"
+              className="premium-login-eye" aria-label={pwVisible?"Nascondi password":"Mostra password"} aria-pressed={pwVisible}
               onClick={() => setPwVisible((current) => !current)}
             >
               <EyeIcon hidden={pwVisible} />
@@ -274,7 +286,7 @@ export const LoginCard = () => {
             </Link>
             .
           </p>
-        </form>
+        </form>}
       </div>
     </section>
   );

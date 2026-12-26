@@ -22,11 +22,14 @@
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/manrope": "^5.3.0",
     "@hookform/resolvers": "^3.9.0",
+    "@simplewebauthn/browser": "13.3.0",
     "axios": "1.21.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "follow-redirects": "^1.16.0",
     "lucide-react": "^0.468.0",
+    "pdfjs-dist": "5.4.296",
+    "qrcode": "1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-helmet-async": "^3.0.0",
@@ -35,10 +38,10 @@
     "recharts": "^2.12.7",
     "tailwind-merge": "^2.6.0",
     "zod": "4.6.7",
-    "zustand": "^4.5.5",
-    "pdfjs-dist": "5.4.296"
+    "zustand": "^4.5.5"
   },
   "devDependencies": {
+    "@types/qrcode": "1.5.6",
     "@types/react": "^18.3.5",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^5.2.0",

@@ -1,3 +1,4 @@
+import {accountRoutes} from "./account-routes.js";
 import { demoRequestHtml } from "../../../infrastructure/email/operational-email.js";
 import { contractSigningPublicRoutes } from "./contract-signing-routes.js";
 import { requireCompanyResourceView } from "../middlewares/company-resources.js";
@@ -438,6 +439,7 @@ apiRouter.get("/ready", async (_req, res) => {
     });
   }
 });
+apiRouter.use("/auth/security",accountRoutes(loginUseCase,licensePolicyService));
 apiRouter.use("/auth", authRoutes(authController));
 apiRouter.use("/contracts/signing",contractSigningPublicRoutes());
 apiRouter.use(requireAuth);

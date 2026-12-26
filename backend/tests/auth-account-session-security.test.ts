@@ -201,7 +201,12 @@ test("SEC-02: reset consumption, password update, pending-token invalidation and
         return { count: args.where.id === record.id ? 1 : 2 };
       }
     },
-    user: {
+    accountSecurity:{upsert:async()=>({})},
+      accountChallenge:{deleteMany:async()=>({count:0})},
+      accountEvent:{create:async()=>({id:"test-event"})},
+      user: {
+      findUniqueOrThrow:async()=>({tenantId:user.tenantId}),
+      findFirst:async()=>null,
       updateMany: async (args: any) => {
         operations.push({ operation: "update-password", args });
         return { count: 1 };
@@ -299,7 +304,7 @@ test("SEC-05: concurrent use of one refresh token creates at most one active suc
 
   const user = syntheticUser("ACTIVE");
   const current: any = {
-    id: "old-session",
+    id: "old-session",method:"PASSWORD",authenticatedAt:new Date(),lastSeenAt:new Date(),
     userId: user.id,
     tenantId: user.tenantId,
     tokenHash: "synthetic-token-hash",
@@ -316,6 +321,7 @@ test("SEC-05: concurrent use of one refresh token creates at most one active suc
 
   const tx = {
     $queryRaw: async () => [{ id: user.id }],
+    accountPolicy:{findUnique:async()=>null},
     refreshSession: {
       findUnique: async () => ({ ...current }),
       updateMany: async () => {
@@ -452,7 +458,7 @@ test("SEC-04: tenant access uses the active server-side session and current data
     assert.equal(args.where.user.is.status, "ACTIVE");
     assert.equal(args.where.user.is.deletedAt, null);
     return sessionActive && user.status === "ACTIVE"
-      ? { id: "active-session", userId: user.id, tenantId: user.tenantId, user }
+      ? { id: "active-session", method:"PASSWORD",authenticatedAt:new Date(),lastSeenAt:new Date(), userId: user.id, tenantId: user.tenantId, user:{...user,tenant:{accountPolicy:null}} }
       : null;
   };
 
@@ -468,7 +474,7 @@ test("SEC-04: tenant access uses the active server-side session and current data
     env.JWT_SECRET,
     { expiresIn: "15m" }
   );
-  const req = { headers: { authorization: `Bearer ${token}` } } as any;
+  const req = { originalUrl:"/api/auth/me",method:"GET",headers: { authorization: `Bearer ${token}` } } as any;
   let nextError: any;
 
   await requireAuth(req, {} as any, (error?: unknown) => {

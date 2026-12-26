@@ -89,6 +89,9 @@ const installStore = (t: TestContext, status: Status = "ACTIVE") => {
     events.push("transaction");
     const assertLocked = () => assert.equal(locked, true, "credential mutations require the shared auth user lock");
     const tx = {
+      accountSecurity:{upsert:async()=>({})},
+      accountChallenge:{deleteMany:async()=>({count:0})},
+      accountEvent:{create:async()=>({id:"test-event"})},
       $queryRaw: async (_sql: unknown, lockId: string) => {
         assert.equal(lockId, userId);
         locked = true;
@@ -96,6 +99,7 @@ const installStore = (t: TestContext, status: Status = "ACTIVE") => {
         return userExists ? [{ id: userId }] : [];
       },
       user: {
+        findFirst: async () => ({email:"qa@example.invalid",protection:{emailAlerts:false}}),
         updateMany: async ({ where, data }: any) => {
           assertLocked();
           events.push("password-cas");

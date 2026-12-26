@@ -66,7 +66,7 @@ describe("E02 complete tenant application without an injected test scope", () =>
     }
     for (const [name, role, tenant, site] of [["rome", "OPERATOR", "a", ids.roma], ["milan", "OPERATOR", "a", ids.milano], ["naples", "OPERATOR", "a", ids.napoli], ["unassigned", "OPERATOR", "a", null], ["manager", "MANAGER", "a", null], ["admin", "ADMIN", "a", null], ["foreign", "ADMIN", "b", null]] as const) {
       const user = await prisma.user.create({ data: { tenantId: ids[tenant], email: `${run}-${name}@example.invalid`, firstName: "Synthetic", lastName: name, passwordHash: "synthetic-only", assignedSiteId: site, roles: { create: { roleId: ids[role] } } } }); ids[name+"User"] = user.id;
-      const session = await prisma.refreshSession.create({ data: { tenantId: ids[tenant], userId: user.id, tokenHash: `${run}-${name}`, expiresAt: new Date(Date.now()+3600000) } });
+      const session = await prisma.refreshSession.create({ data: {verifiedAt:new Date(), tenantId: ids[tenant], userId: user.id, tokenHash: `${run}-${name}`, expiresAt: new Date(Date.now()+3600000) } });
       tokens[name] = signTenantAccessToken({ tenantId: ids[tenant], userId: user.id, sessionId: session.id });
     }
     ids.customer = (await prisma.rentalCustomer.create({ data: { tenantId: ids.a, firstName: "Shared", lastName: "Synthetic" } })).id;
@@ -234,7 +234,7 @@ describe("E02 complete tenant application without an injected test scope", () =>
   });
   it("binds the revision to the exact account even with identical roles and update times",async()=>{
     const original=await prisma.user.findUniqueOrThrow({where:{id:ids.adminUser}}),other=await prisma.user.create({data:{tenantId:ids.a,email:run+"-same-authority@example.invalid",firstName:"Synthetic",lastName:"Same authority",passwordHash:"unused-synthetic",updatedAt:original.updatedAt,roles:{create:{roleId:ids.ADMIN}}}});
-    const session=await prisma.refreshSession.create({data:{tenantId:ids.a,userId:other.id,tokenHash:run+"-same-authority",expiresAt:new Date(Date.now()+3600000)}});tokens.sameAuthority=signTenantAccessToken({tenantId:ids.a,userId:other.id,sessionId:session.id});
+    const session=await prisma.refreshSession.create({data:{verifiedAt:new Date(),tenantId:ids.a,userId:other.id,tokenHash:run+"-same-authority",expiresAt:new Date(Date.now()+3600000)}});tokens.sameAuthority=signTenantAccessToken({tenantId:ids.a,userId:other.id,sessionId:session.id});
     assert.equal(other.updatedAt.getTime(),original.updatedAt.getTime());const a=(await json("admin","/auth/site-access")).data,b=(await json("sameAuthority","/auth/site-access")).data;assert.notEqual(a.revision,b.revision);
     assert.equal((await call("sameAuthority","/rental-bookings",{revision:a.revision,site:"all"})).status,409);
   });

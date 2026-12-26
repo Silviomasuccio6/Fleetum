@@ -35,7 +35,7 @@ const absent = (value: unknown, ...markers: string[]) => {
   for (const marker of markers) assert.ok(!text.includes(marker), `unexpected ${marker}`);
 };
 const streamRead = async (who: string, read: ()=>Promise<unknown>, site?: string, scoped=true) => {
-  const req={headers:{authorization:`Bearer ${tokens[who]}`}} as any,res={} as any;
+  const req={originalUrl:"/api/notifications/stream",method:"GET",headers:{authorization:`Bearer ${tokens[who]}`}} as any,res={} as any;
   await new Promise<void>((resolve,reject)=>{void requireAuth(req,res,error=>error?reject(error):resolve());});
   const make=()=>notificationStreamReader(req,res,{inbox:read} as any);
   return scoped ? runWithSiteAccess(await new SiteAccessService().resolveSelectedScope(req.auth.tenantId,req.auth.userId,site),make) : make();
@@ -73,7 +73,7 @@ describe("E02 notifications and public audit views", () => {
     for (const [name,role,tenant,site] of [["rome","OPERATOR","a",ids.rome],["milan","OPERATOR","a",ids.milan],["unassigned","OPERATOR","a",null],["manager","MANAGER","a",null],["foreign","ADMIN","b",null]] as const) {
       const user = await prisma.user.create({data:{tenantId:ids[tenant],email:`${run}-${name}@example.invalid`,firstName:"Synthetic",lastName:name,passwordHash:"synthetic-unused",assignedSiteId:site,roles:{create:{roleId:ids[role]}}}});
       ids[name+"User"] = user.id;
-      const session = await prisma.refreshSession.create({data:{tenantId:ids[tenant],userId:user.id,tokenHash:`${run}-${name}`,expiresAt:new Date(Date.now()+3600000)}});
+      const session = await prisma.refreshSession.create({data:{verifiedAt:new Date(),tenantId:ids[tenant],userId:user.id,tokenHash:`${run}-${name}`,expiresAt:new Date(Date.now()+3600000)}});
       ids[name+"Session"] = session.id;
       tokens[name] = signTenantAccessToken({tenantId:ids[tenant],userId:user.id,sessionId:session.id});
     }

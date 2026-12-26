@@ -365,7 +365,8 @@ test("both first-layer notices link to the current edition with practical retent
   const page = await readFile(routeHtml("privacy"), "utf8");
   const cookie = await readFile(routeHtml("cookie"), "utf8");
   for (const html of [page, cookie]) {
-    assert.match(html, html === page ? /Versione 2026-12-19/ : /Versione 2026-12-22/);
+    assert.match(html, /Versione 2026-12-26/);
+    assert.match(html, html === page ? /id="accesso-protetto"/ : /id="cookie-accesso"/);
     assert.match(html, /mailto:info@fleetum.it/);
     assert.match(html, /Silvio Masuccio/);
   }

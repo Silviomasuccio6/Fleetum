@@ -1,3 +1,4 @@
+import {changed} from "../../services/account-factors.js";
 import { assertNewPasswordLength } from "../../../shared/security/new-password.js";
 import bcrypt from "bcryptjs";
 import { prisma } from "../../../infrastructure/database/prisma/client.js";
@@ -57,6 +58,8 @@ export class ResetPasswordUseCase {
         throw new AppError("Token reset non valido o scaduto", 400, "INVALID_TOKEN");
       }
 
+      const after=await tx.user.findUniqueOrThrow({where:{id:record.userId},select:{tenantId:true}});
+      await changed(tx,{userId:record.userId,tenantId:after.tenantId},"Password reimpostata");
       await tx.passwordResetToken.updateMany({
         where: { userId: record.userId, id: { not: record.id }, usedAt: null },
         data: { usedAt: now }

@@ -1,3 +1,4 @@
+import {pruneAccountEvents} from "./application/services/account-factors.js";
 import { Server } from "node:http";
 import { createApp, createPlatformApp } from "./app.js";
 import { startEmailQueueCron } from "./infrastructure/cron/email-queue-cron.js";
@@ -21,6 +22,10 @@ if (env.FLEETUM_ENVIRONMENT === "provider-qa") {
 const app = createApp();
 const platformApp = createPlatformApp();
 
+// Short-lived account ceremonies and the rolling access history are independent of tenant settings.
+const cleanAccountHistory=()=>void pruneAccountEvents().catch(()=>console.warn("ACCOUNT_RETENTION_RETRY"));
+cleanAccountHistory();
+setInterval(cleanAccountHistory, 15*60000).unref();
 const apiServer = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT }, `API running on http://localhost:${env.PORT}`);
 });

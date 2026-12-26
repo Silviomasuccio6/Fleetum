@@ -232,6 +232,7 @@ enum RentalExtraChargeType {
 }
 
 model Tenant {
+  accountPolicy AccountPolicy?
   id                            String                         @id @default(cuid())
   /// @pii
   name                          String
@@ -457,6 +458,9 @@ model CalendarEvent {
 }
 
 model User {
+  protection AccountSecurity?
+  passkeys AccountKey[]
+  securityEvents AccountEvent[]
   id                    String               @id @default(cuid())
   tenantId              String
   /// @pii
@@ -496,6 +500,12 @@ model User {
 }
 
 model RefreshSession {
+  authenticatedAt DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  verifiedAt DateTime?
+  method String @default("LEGACY")
+  credentialId String?
+  family String?
   id           String    @id @default(cuid())
   userId       String
   tenantId     String
@@ -2233,4 +2243,76 @@ model RentalCollectionEntry {
   @@unique([tenantId,requestKey])
   @@index([tenantId,bookingId,createdAt])
   @@index([tenantId,occurredAt])
+}
+
+model AccountSecurity {
+  @@unique([userId, tenantId])
+  userId String @id
+  tenantId String
+  user User @relation(fields: [userId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  /// @pii
+  encrypted String?
+  lastStep BigInt?
+  /// @pii
+  recovery String[] @default([])
+  version Int @default(0)
+  failures Int @default(0)
+  blockedUntil DateTime?
+  credentialsAt DateTime?
+  emailAlerts Boolean @default(true)
+  @@index([tenantId])
+}
+
+model AccountKey {
+  /// @pii
+  id String @id
+  userId String
+  tenantId String
+  user User @relation(fields: [userId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  /// @pii
+  name String
+  /// @pii
+  publicKey Bytes
+  counter BigInt
+  transports String[]
+  createdAt DateTime @default(now())
+  lastUsedAt DateTime?
+  @@index([tenantId,userId])
+}
+
+model AccountChallenge {
+  digest String @id
+  purpose String
+  userId String?
+  tenantId String?
+  sessionId String?
+  /// @pii
+  payload String
+  expiresAt DateTime
+  @@index([expiresAt])
+  @@index([userId,purpose])
+}
+
+model AccountEvent {
+  id String @id @default(cuid())
+  userId String
+  tenantId String
+  user User @relation(fields: [userId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  kind String
+  method String?
+  createdAt DateTime @default(now())
+  readAt DateTime?
+  @@index([tenantId,userId,createdAt])
+  @@index([createdAt])
+}
+
+model AccountPolicy {
+  tenantId String @id
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  requiredRoles RoleKey[] @default([])
+  strongAdmin Boolean @default(false)
+  allowKeys Boolean @default(true)
+  maxMinutes Int @default(0)
+  idleMinutes Int @default(0)
+  revision Int @default(1)
 }
