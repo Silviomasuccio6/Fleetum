@@ -14,7 +14,38 @@ export const bindCalendarSource=async(tx:Prisma.TransactionClient,row:{id:string
 export const assertCalendarUserText=(...values:unknown[])=>{
   if(values.some(v=>typeof v==="string"&&/(?:\[\[AUTO_|\[GF_(?:GCAL_ID|ACAL_UID):)/.test(v)))throw new AppError("Riferimenti calendario riservati al sistema",400,"CALENDAR_RESERVED_MARKER");
 };
-export const cleanImportedCalendarText=(text:string)=>text.replace(/\[\[AUTO_[^\]\r\n]*\]\]/g,"").replace(/\[GF_(?:GCAL_ID|ACAL_UID):[^\]\r\n]*\]/g,"").trim();
+// A marker stops at the first closing bracket or line break. Advance past
+// that boundary even for incomplete markers, so a suffix is never rescanned.
+const stripCalendarMarker = (text: string, prefix: string, suffix: string) => {
+  const parts: string[] = [];
+  let keep = 0;
+  let cursor = 0;
+  while (cursor < text.length) {
+    const start = text.indexOf(prefix, cursor);
+    if (start === -1) break;
+    cursor = start + prefix.length;
+    while (cursor < text.length && text[cursor] !== "]" && text[cursor] !== "\r" && text[cursor] !== "\n") {
+      cursor++;
+    }
+    if (!text.startsWith(suffix, cursor)) {
+      cursor++;
+      continue;
+    }
+    parts.push(text.slice(keep, start));
+    cursor += suffix.length;
+    // Do not join neighboring fragments into a new system marker.
+    if (start > 0 && cursor < text.length && !/\s/.test(text[start - 1] + text[cursor])) parts.push(" ");
+    keep = cursor;
+  }
+  return keep ? parts.join("") + text.slice(keep) : text;
+};
+
+export const cleanImportedCalendarText = (text: string) => {
+  const personal = stripCalendarMarker(text, "[[AUTO_", "]]");
+  const google = stripCalendarMarker(personal, "[GF_GCAL_ID:", "]");
+  return stripCalendarMarker(google, "[GF_ACAL_UID:", "]").trim();
+};
+
 export const filterCalendarEvents=async<T extends Pick<CalendarEvent,"id"|"tenantId"|"userId">>(tenantId:string,userId:string,rows:T[])=>{
   const scope=siteAccessForTenant(tenantId);if(!scope)return rows.filter(row=>row.tenantId===tenantId&&row.userId===userId);
   if(!rows.length)return rows;

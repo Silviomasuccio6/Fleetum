@@ -1,3 +1,4 @@
+import { Parser } from "htmlparser2";
 import { formatContractDateTime } from "./contract-date-time.js";
 
 type BookingTemplateContext = {
@@ -109,20 +110,54 @@ export const buildContractTemplateMap = (context: BookingTemplateContext) => {
   } as const;
 };
 
-export const sanitizeTemplateInput = (raw: string) => {
-  return raw
-    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "")
-    .replace(/\son\w+="[^"]*"/gi, "")
-    .replace(/\son\w+='[^']*'/gi, "")
-    .replace(/javascript:/gi, "")
-    .trim();
+const hiddenElements = new Set(["script", "style", "template", "iframe", "object", "noscript", "svg", "math"]);
+const lineElements = new Set(["p", "div", "li", "tr", "br", "hr"]);
+
+// Contracts, mail and PDF all consume plain text. Extract text nodes instead
+// of trying to rewrite HTML tags, attributes or URLs with a series of filters.
+const contractText = (raw: string) => {
+  if (!raw.includes("<")) return raw;
+  const parts: string[] = [];
+  let hidden = 0;
+  const breakLine = () => {
+    if (parts.length && !parts.at(-1)?.endsWith("\n")) parts.push("\n");
+  };
+  const parser = new Parser({
+    onopentag(name) {
+      // Preserve a contact typed as "Office <address>" in a plain-text footer.
+      if (!hidden && name.includes("@")) {
+        const address = raw.slice(parser.startIndex + 1, parser.endIndex);
+        if (/^[^<>\s@]+@[^<>\s@]+$/.test(address)) parts.push(address);
+      }
+      if (hiddenElements.has(name)) hidden++;
+      if (!hidden && lineElements.has(name)) breakLine();
+    },
+    onclosetag(name) {
+      if (!hidden && lineElements.has(name)) breakLine();
+      if (hiddenElements.has(name)) hidden--;
+    },
+    ontext(text) {
+      if (!hidden) parts.push(text);
+    }
+  }, { decodeEntities: false });
+  parser.end(raw);
+  return parts.join("");
 };
+
+// A data URI has an optional media type and parameters before the comma.
+// Preserve the Italian label even in "Data:25/12/2026, ore 19:45".
+const activeScheme = /\b(?:javascript|vbscript|data(?=:(?:[a-z][\w!#$&^.+-]*\/[\w!#$&^.+-]+)?(?:;[^\s,]*)?,)):/gi;
+export const sanitizeTemplateInput = (raw: string) =>
+  contractText(raw).replace(activeScheme, " ").trim();
 
 export const renderContractTemplate = (template: string, dictionary: Record<string, string>) => {
   const safeTemplate = sanitizeTemplateInput(template);
-  return safeTemplate.replace(/\{\{\s*([^}]+)\s*\}\}/g, (_match, token: string) => {
+  const fields = new Map<string, string>();
+  return safeTemplate.replace(/\{\{([^{}]*)\}\}/g, (_match, token: string) => {
     const key = token.trim();
-    return dictionary[key] ?? "";
+    if (!Object.hasOwn(dictionary, key)) return "";
+    if (!fields.has(key)) fields.set(key, sanitizeTemplateInput(dictionary[key]));
+    return fields.get(key)!;
   });
 };
 
