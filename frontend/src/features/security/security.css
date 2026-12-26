@@ -1,0 +1,300 @@
+.f-sec,
+.f-login-factor {
+  --ink: #172a45;
+  --quiet: #50627a;
+  --edge: #dbe3ec;
+  --sheet: #fff;
+  --wash: #f3f7fc;
+  --accent: #125bbc;
+  --alert: #a8192b;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+:is(.dark, [data-theme="dark"]) :is(.f-sec, .f-login-factor) {
+  --ink: #eef5fd;
+  --quiet: #b0bfd1;
+  --edge: #35465d;
+  --sheet: #172336;
+  --wash: #202f46;
+  --accent: #94caff;
+  --alert: #ffa2a9;
+  color-scheme: dark;
+}
+.f-sec {
+  background: var(--sheet);
+  border-radius: 18px;
+  border: 1px solid var(--edge);
+  padding: clamp(16px, 3vw, 32px);
+  max-width: 100%;
+}
+.f-sec h2,
+.f-sec h3,
+.f-sec p,
+.f-login-factor p {
+  margin: 0;
+  color: inherit;
+}
+.f-sec h2 {
+  font-size: 18px;
+  line-height: 1.32;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.f-center > header h2 {
+  font-size: 23px;
+}
+.f-sec h3 {
+  font-size: 14px;
+  font-weight: 630;
+  line-height: 1.55;
+}
+.f-sec p,
+.f-digits small {
+  font-size: 13px;
+  color: var(--quiet);
+  margin-top: 4px;
+}
+.f-sec [role="alert"] {
+  color: var(--alert);
+  font-weight: 550;
+  margin: 12px 0;
+}
+.f-sec [role="status"]:not(:empty) {
+  padding: 10px 0;
+  font-weight: 600;
+}
+.f-sec header,
+.f-row,
+.f-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.f-row {
+  margin-top: 16px;
+}
+.f-row > div:first-child,
+.f-sec header > div {
+  flex: 1 1 235px;
+  min-width: 0;
+}
+.f-row > div > svg {
+  float: left;
+  margin: 2px 9px 0 0;
+  color: var(--quiet);
+}
+.f-status {
+  color: var(--accent);
+  background: var(--wash);
+  border-radius: 16px;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.f-sec section {
+  margin-top: 24px;
+  padding-top: 22px;
+  border-top: 1px solid var(--edge);
+}
+.f-sec button,
+.f-login-factor button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 10px;
+  color: var(--accent);
+  transition: background 0.16s ease;
+}
+.f-sec button:hover,
+.f-sec button.f-secondary {
+  background: var(--wash);
+}
+.f-sec button.f-primary,
+.f-login-factor button.f-primary {
+  background: #125bbb;
+  color: white;
+  width: 100%;
+  padding: 12px;
+}
+.f-sec button.f-primary:hover,
+.f-login-factor button.f-primary:hover {
+  background: #0b4ea8;
+}
+.f-sec button:disabled,
+.f-login-factor button:disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+.f-center section > button {
+  margin-top: 10px;
+}
+.f-sec summary {
+  cursor: pointer;
+  min-height: 40px;
+  padding-block: 9px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.f-dialog {
+  width: min(450px, calc(100vw - 28px));
+  margin: auto;
+  position: fixed;
+  max-height: 90dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.f-dialog::backdrop {
+  background: rgb(6 20 41 / 0.46);
+}
+.f-dialog[open],
+.f-dialog form,
+.f-login-factor {
+  display: grid;
+  gap: 14px;
+}
+.f-dialog header {
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+.f-dialog header button {
+  color: var(--quiet);
+  margin-right: -8px;
+  flex: none;
+}
+.f-dialog label,
+.f-login-factor label {
+  display: block;
+  font-weight: 550;
+}
+.f-dialog input:not([type="checkbox"]),
+.f-recovery {
+  width: 100%;
+  border: 1px solid var(--edge);
+  background: var(--sheet);
+  padding: 10px 12px;
+  font-size: 16px;
+  border-radius: 10px;
+  display: block;
+  margin-top: 5px;
+  font-weight: 400;
+}
+.f-dialog input[type="checkbox"] {
+  accent-color: #125bbb;
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+  margin-right: 8px;
+}
+.f-cells {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(4px, 1vw, 8px);
+  margin: 7px 0;
+  font-variant-numeric: tabular-nums;
+}
+.f-cells span {
+  height: clamp(44px, 11vw, 56px);
+  background: var(--sheet);
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  font-size: 23px;
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+}
+.f-cells input[type="text"] {
+  cursor: text;
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  font-size: 18px;
+}
+.f-cells:has(input[aria-invalid="true"]) span {
+  border-color: var(--alert);
+}
+.f-cells:focus-within span[data-active="true"],
+:is(.f-sec, .f-login-factor) :focus-visible,
+.f-key-login:focus-visible {
+  outline: 2px solid var(--accent, #1865c3);
+  outline-offset: 2px;
+}
+.f-qr {
+  justify-self: center;
+  max-width: 100%;
+  height: auto;
+}
+.f-dialog code {
+  font:
+    500 14px/1.6 ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+}
+.f-codes {
+  display: grid;
+  gap: 6px;
+  background: var(--wash);
+  padding: 12px;
+  border-radius: 12px;
+}
+.f-enroll {
+  padding: 16px;
+  width: min(100%, 620px);
+  margin: auto;
+}
+.f-key-login {
+  gap: 8px;
+  grid-column: 1/-1;
+}
+@media (max-width: 540px) {
+  .f-row {
+    gap: 4px;
+  }
+  .f-sec button.f-action {
+    background: var(--wash);
+    margin-top: 5px;
+  }
+  .f-sec h3 {
+    font-size: 15px;
+  }
+  .f-sec p {
+    font-size: 14px;
+  }
+  .f-dialog code {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .f-dialog[open],
+  .f-login-factor {
+    animation: f-reveal 0.18s ease-out;
+  }
+  @keyframes f-reveal {
+    from {
+      transform: translateY(4px);
+      opacity: 0;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .f-sec *,
+  .premium-login-card-wrap * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

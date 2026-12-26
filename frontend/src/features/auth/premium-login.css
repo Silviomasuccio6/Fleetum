@@ -2447,3 +2447,26 @@
   font-size: 0.76rem;
   line-height: 1.45;
 }
+
+.premium-login-root.f-login .premium-login-signup-text {
+  display:block; line-height:1.55; text-wrap:balance;
+}
+.f-login .premium-login-field input::placeholder {color:#647491}
+.f-login .premium-login-card .premium-login-signup-text a{white-space:nowrap}
+.f-login .premium-login-card .premium-login-submit{background:linear-gradient(112deg,#0b192e 8%,#144dc6 66%,#067582)}
+.premium-login-root.f-login .premium-login-row {display:flex;flex-flow:row wrap;align-items:center;justify-content:space-between;gap:6px}
+.f-login .premium-login-row button,.f-login .premium-login-row label {min-height:30px}
+.dark .premium-login-root.f-login {color-scheme:dark;background:#0b1525}
+.dark .f-login .premium-login-bg-gradient{background:radial-gradient(60% 48% at 0% 0%,#183462,transparent),radial-gradient(65% 58% at 100% 0%,#113640,transparent),#0b1525}
+.dark .f-login .premium-login-card {background:#142135;border-color:#33465e;box-shadow:none}
+.dark .f-login .premium-login-card :is(h2,.premium-login-field-label,.premium-login-back-link,.premium-login-check,.premium-login-field input){color:#f1f6ff}
+.dark .f-login .premium-login-card :is(.premium-login-card-head p,.premium-login-signup-text,.premium-login-divider,.premium-login-eye,.premium-login-field-icon-wrap){color:#bfcee2}
+.dark .f-login .premium-login-card .premium-login-field input::placeholder{color:#a7bcd5}
+.dark .f-login .premium-login-card :is(.premium-login-field,.premium-login-social-btn){background:#1b2b42;border-color:#435671;color:#f1f6ff}
+.dark .f-login .premium-login-card .premium-login-social-btn:hover{background:#263c59}
+.dark .f-login .premium-login-card .premium-login-field:focus-within{border-color:#9fc6ff}
+.dark .f-login .premium-login-card .premium-login-link{color:#9bc8ff}
+.dark .f-login .premium-login-card .premium-login-error{color:#ffb7bd;background:#411d2a}
+.dark .f-login .premium-login-card-logo{background:#fff}
+@media (max-width:540px){.f-center>.f-row>.f-action{justify-self:start}.f-center>.f-row{display:grid;grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.f-login *{animation:none!important;transition:none!important}}

@@ -1,3 +1,5 @@
+import {assertSession,beginAccess,keysOf,roleSelection,SecondStep,trackAccess,type Proof} from "./account-access.js";
+import {policy} from "./account-factors.js";
 import crypto from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../infrastructure/database/prisma/client.js";
@@ -57,6 +59,7 @@ export class AuthSessionService {
     userAgent?: string;
     ipAddress?: string;
     expectedPasswordHash?: string;
+    proof?: Proof;
   }) {
     const rawRefresh = this.generateRefreshToken();
     const refreshHash = hashToken(rawRefresh);
@@ -73,7 +76,7 @@ export class AuthSessionService {
           deletedAt: null,
           status: "ACTIVE"
         },
-        select: { passwordHash: true }
+        select: { passwordHash: true,roles:roleSelection }
       });
       if (!currentUser) throw new AppError("Utente non attivo", 403, "FORBIDDEN");
       if (input.expectedPasswordHash && currentUser.passwordHash !== input.expectedPasswordHash) {
@@ -83,10 +86,15 @@ export class AuthSessionService {
       if (!(await lockActiveTenant(tx, input.tenantId))) {
         throw new AppError("Azienda disattivata", 403, "TENANT_INACTIVE");
       }
+      const access=await beginAccess(tx,input,currentUser,input.proof??{method:"PASSWORD"});
+      if(access instanceof SecondStep) return access;
       const created = await tx.refreshSession.create({
         data: {
           userId: input.userId,
           tenantId: input.tenantId,
+          ...access,
+          verifiedAt:null,
+          family:crypto.randomUUID(),
           tokenHash: refreshHash,
           userAgent: input.userAgent,
           ipAddress: input.ipAddress,
@@ -135,8 +143,10 @@ export class AuthSessionService {
         }
       });
 
+      await trackAccess(tx,created);
       return created;
     });
+    if(session instanceof SecondStep) throw session;
 
     const accessToken = this.tokenService.signAccess({
       userId: input.userId,
@@ -147,7 +157,7 @@ export class AuthSessionService {
       sessionId: session.id
     });
 
-    return { accessToken, refreshToken: rawRefresh, sessionId: session.id, refreshExpiresAt: expiresAt.toISOString() };
+    return { mustEnroll: session.method==="ENROLL", accessToken, refreshToken: rawRefresh, sessionId: session.id, refreshExpiresAt: expiresAt.toISOString() };
   }
 
   async refresh(rawRefreshToken: string, userAgent?: string, ipAddress?: string) {
@@ -258,10 +268,14 @@ export class AuthSessionService {
         throw new AppError("Utente non attivo", 403, "FORBIDDEN");
       }
 
+      assertSession(current,await policy(tx,current.tenantId),keysOf(userRecord));
       const successor = await tx.refreshSession.create({
         data: {
           userId: userRecord.id,
           tenantId: userRecord.tenantId,
+          method:current.method,credentialId:current.credentialId,
+          family:current.family??current.id,authenticatedAt:current.authenticatedAt,
+          verifiedAt:current.verifiedAt,lastSeenAt:current.lastSeenAt,
           tokenHash: rotatedRefreshHash,
           userAgent,
           ipAddress,

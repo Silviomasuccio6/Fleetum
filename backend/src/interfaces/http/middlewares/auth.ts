@@ -1,3 +1,5 @@
+import {cfg,recentError} from "../../../application/services/account-factors.js";
+import {assertSession} from "../../../application/services/account-access.js";
 import { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { env } from "../../../shared/config/env.js";
@@ -53,11 +55,12 @@ export const requireAuth = async (req: Request, _res: Response, next: NextFuncti
         }
       },
       select: {
-        id: true,
+        id: true,method:true,verifiedAt:true,lastSeenAt:true,authenticatedAt:true,
         user: {
           select: {
             id: true,
             tenantId: true,
+            tenant:{select:{accountPolicy:true}},
             roles: {
               select: {
                 role: {
@@ -77,6 +80,21 @@ export const requireAuth = async (req: Request, _res: Response, next: NextFuncti
     }
 
     const roles = session.user.roles.map(({ role }) => role.key);
+    const rules=session.user.tenant.accountPolicy??cfg;
+    assertSession(session,rules,roles);
+    const path=req.originalUrl.split("?")[0].toLowerCase().replace(/\/+$/,"");
+    if(session.method==="ENROLL" && !["/api/auth/logout","/api/auth/security","/api/auth/security/verify","/api/auth/security/passkey/options","/api/auth/security/passkey/register","/api/auth/security/totp/start","/api/auth/security/totp/finish"].includes(path))
+      throw new AppError("Completa la configurazione di sicurezza.",403,"ENROLL_REQUIRED");
+    const recentProof=session.verifiedAt??(["PASSWORD","PASSKEY","TOTP","RECOVERY"].includes(session.method)?session.authenticatedAt:null);
+    if(!recentProof || recentProof.getTime()<Date.now()-300000){
+      if(path==="/api/auth/change-password" || (path.startsWith("/api/users")&&!["GET","OPTIONS","HEAD"].includes(req.method)) ||
+         path.includes("/data-export/") || path.includes("/export") || path.endsWith("/export.csv") || (path==="/api/auth/profile"&& req.method==="DELETE")) throw recentError();
+    }
+    // Polling the inbox, refreshing tokens and background requests must not prolong idle access.
+    const activity=!!req.headers["x-fleetum-activity"] || !["GET","OPTIONS","HEAD"].includes(req.method);
+    if((!rules.idleMinutes || activity) && !path.includes("/notifications/stream") && Date.now()-session.lastSeenAt.getTime()>=15000){
+      await prisma.refreshSession.updateMany({where:{id:session.id,revokedAt:null,lastSeenAt:session.lastSeenAt},data:{lastSeenAt:new Date()}});
+    }
     const permissions = Array.from(
       new Set(session.user.roles.flatMap(({ role }) => role.permissions.map(({ permission }) => permission.key)))
     );

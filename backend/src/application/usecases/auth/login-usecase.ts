@@ -1,3 +1,4 @@
+import type {Proof} from "../../services/account-access.js";
 import bcrypt from "bcryptjs";
 import { prisma } from "../../../infrastructure/database/prisma/client.js";
 import { PrismaUserRepository } from "../../../infrastructure/repositories/prisma-user-repository.js";
@@ -63,13 +64,17 @@ export class LoginUseCase {
       );
     }
 
-    return this.issueSessionForUser(candidates[0].id, context);
+    return this.issueSessionForUser(candidates[0].id, context,undefined,{method:"SOCIAL"});
+  }
+
+  async completeFactor(userId:string,proof:Extract<Proof,{method:"PASSKEY"|"CODE"}>,context:{userAgent?:string;ipAddress?:string}){
+    return this.issueSessionForUser(userId,context,undefined,proof);
   }
 
   private async issueSessionForUser(
     userId: string,
     context?: { userAgent?: string; ipAddress?: string },
-    expectedPasswordHash?: string
+    expectedPasswordHash?: string, proof: Proof={method:"PASSWORD"}
   ) {
     const user = await this.userRepository.findById(userId);
     if (!user) throw new AppError("Utente non trovato", 404, "NOT_FOUND");
@@ -94,7 +99,7 @@ export class LoginUseCase {
       permissions: user.permissions,
       userAgent: context?.userAgent,
       ipAddress: context?.ipAddress,
-      expectedPasswordHash
+      expectedPasswordHash, proof
     });
     const token = this.tokenService.sign({
       userId: user.id,
@@ -104,6 +109,6 @@ export class LoginUseCase {
       tokenType: "access",
       sessionId: session.sessionId
     });
-    return { token, refreshToken: session.refreshToken, refreshExpiresAt: session.refreshExpiresAt, user };
+    return { token, mustEnroll:session.mustEnroll, refreshToken: session.refreshToken, refreshExpiresAt: session.refreshExpiresAt, user };
   }
 }

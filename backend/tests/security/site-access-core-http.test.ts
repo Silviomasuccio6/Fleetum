@@ -54,7 +54,7 @@ describe("E02 core HTTP with freshly resolved site context on synthetic PostgreS
     }
     for (const [name, role, tenant, site] of [["rome", "OPERATOR", "a", ids.roma], ["milan", "OPERATOR", "a", ids.milano], ["naples", "OPERATOR", "a", ids.napoli], ["unassigned", "OPERATOR", "a", null], ["manager", "MANAGER", "a", null], ["admin", "ADMIN", "a", null], ["foreign", "ADMIN", "b", null]] as const) {
       const user = await prisma.user.create({ data: { tenantId: ids[tenant], email: `${run}-${name}@example.invalid`, firstName: "Synthetic", lastName: name, passwordHash: "synthetic-only", assignedSiteId: site, roles: { create: { roleId: ids[role] } } } }); ids[name+"User"] = user.id;
-      const session = await prisma.refreshSession.create({ data: { tenantId: ids[tenant], userId: user.id, tokenHash: `${run}-${name}`, expiresAt: new Date(Date.now()+3600000) } });
+      const session = await prisma.refreshSession.create({ data: {verifiedAt:new Date(), tenantId: ids[tenant], userId: user.id, tokenHash: `${run}-${name}`, expiresAt: new Date(Date.now()+3600000) } });
       tokens[name] = signTenantAccessToken({ tenantId: ids[tenant], userId: user.id, sessionId: session.id });
     }
     ids.customer = (await prisma.rentalCustomer.create({ data: { tenantId: ids.a, firstName: "Shared", lastName: "Synthetic" } })).id;
@@ -172,7 +172,7 @@ describe("E02 core HTTP with freshly resolved site context on synthetic PostgreS
   it("applies the UTC session boundary to calendar access independently of database time zone", async () => {
     const { loadCalendarAuthority } = await import("../../src/application/services/calendar-authority-service.js");
     const tenantId = ids.a, userId = ids.romeUser;
-    const session = await prisma.refreshSession.create({ data: {
+    const session = await prisma.refreshSession.create({ data: {verifiedAt:new Date(),
       tenantId, userId, tokenHash: run + "-clock", expiresAt: new Date(Date.now() + 60_000)
     } });
     const check = () => loadCalendarAuthority(tenantId, userId, session.id, undefined, ["vehicles:write"]);

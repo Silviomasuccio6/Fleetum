@@ -34,10 +34,11 @@ export const errorHandler = (error: unknown, req: Request, res: Response, _next:
   }
 
   const isProd = process.env.NODE_ENV === "production";
-  logger.error({ error, path, method: req.method, requestId }, "Unhandled internal error");
+  const privateAuth = /^\/api\/auth(?:\/|$)/i.test(path);
+  logger.error({ ...(privateAuth?{category:"auth"}:{error}), path, method: req.method, requestId }, "Unhandled internal error");
   return res.status(500).json({
     error: "INTERNAL_ERROR",
-    message: isProd ? "Errore interno" : (error as Error)?.message,
+    message: isProd || privateAuth ? "Errore interno" : (error as Error)?.message,
     ...(requestId ? { requestId } : {})
   });
 };

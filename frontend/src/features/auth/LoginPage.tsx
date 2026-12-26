@@ -1,33 +1,27 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { LoginCard } from "./components/LoginCard";
 import { MagneticOrbs } from "./components/MagneticOrbs";
 import { ParticleCanvas } from "./components/ParticleCanvas";
 import "./premium-login.css";
 
 export const LoginPage = () => {
-  useEffect(() => {
-    const previousTheme = document.documentElement.getAttribute("data-theme");
-    document.documentElement.setAttribute("data-theme", "light");
-
-    return () => {
-      if (previousTheme) {
-        document.documentElement.setAttribute("data-theme", previousTheme);
-      } else {
-        document.documentElement.removeAttribute("data-theme");
-      }
-    };
+  const [reduced,setReduced] = useState(()=>typeof window!=="undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  useEffect(()=>{
+    const query=window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const change=()=>setReduced(!!query?.matches);
+    query?.addEventListener?.("change", change);
+    return ()=>query?.removeEventListener?.("change",change);
   }, []);
-
   return (
-    <div className="premium-login-root premium-login-root--clean">
+    <div className="premium-login-root premium-login-root--clean f-login">
       <div className="premium-login-bg-gradient" aria-hidden />
       <div className="premium-login-aurora" aria-hidden>
         <span className="premium-login-aurora__beam premium-login-aurora__beam--one" />
         <span className="premium-login-aurora__beam premium-login-aurora__beam--two" />
         <span className="premium-login-aurora__beam premium-login-aurora__beam--three" />
       </div>
-      <ParticleCanvas />
-      <MagneticOrbs />
+      {!reduced && <ParticleCanvas />}
+      {!reduced && <MagneticOrbs />}
       <div className="premium-login-grid-overlay" aria-hidden />
       <div className="premium-login-noise-overlay" aria-hidden />
       <div className="premium-login-floating-layer" aria-hidden>

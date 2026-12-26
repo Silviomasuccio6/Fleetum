@@ -48,7 +48,8 @@ export class HttpClientError extends Error {
   }
 }
 
-const AUTH_ROUTES = ["/auth/login", "/auth/signup", "/auth/forgot-password", "/auth/reset-password", "/auth/accept-invite", "/auth/refresh"];
+const PUBLIC_FACTORS = ["/auth/security/options","/auth/security/login","/auth/security/factor"];
+const AUTH_ROUTES = [...PUBLIC_FACTORS,"/auth/login", "/auth/signup", "/auth/forgot-password", "/auth/reset-password", "/auth/accept-invite", "/auth/refresh"];
 let refreshPromise: Promise<{ user?: unknown; csrfToken?: string } | null> | null = null;
 let refreshAccount: SiteAccountStamp | null = null;
 
@@ -103,7 +104,13 @@ const tryRefreshSession = async () => {
   return refreshPromise;
 };
 
+let lastInput=0;
+if(typeof window!=="undefined"&&window.addEventListener) {
+  const interacted=(e:Event)=>{if(e.isTrusted)lastInput=Date.now();};
+  for(const name of ["pointerdown","keydown","touchstart","wheel"]) window.addEventListener(name,interacted,{passive:true});
+}
 api.interceptors.request.use(async (config) => {
+  if(Date.now()-lastInput<15000) config.headers.set("X-Fleetum-Activity","1");
   const request = config as typeof config & ViewRequest;
   request._fleetumNoticeScope ??= snackbar.capture();
   const business = !/^\/(auth|public|health|ready)(\/|$)/.test(String(config.url ?? ""));
@@ -113,7 +120,7 @@ api.interceptors.request.use(async (config) => {
     assertRequestOwner(request);
   }
   if (business) { if(request._fleetumView) assertSiteStamp(request._fleetumView); else request._fleetumView=captureSiteStamp(); }
-  if (isStateChangingMethod(config.method)) {
+  if (isStateChangingMethod(config.method) && ![...PUBLIC_FACTORS,"/auth/login","/auth/accept-invite","/auth/reset-password","/auth/forgot-password"].includes(String(config.url))) {
     let csrfToken = readCsrfToken();
     if (!csrfToken) {
       const refreshed = await tryRefreshSession();
@@ -150,6 +157,7 @@ api.interceptors.response.use(
     const apiMessage = error.response?.data?.message as string | undefined;
     const apiDetails = error.response?.data?.details as Record<string, unknown> | undefined;
     const requestUrl = String(originalRequest.url ?? "");
+    if(apiErrorCode==="RECENT_REQUIRED"&&!requestUrl.startsWith("/auth/security"))window.dispatchEvent(new Event("fleetum:verify"));
     const isAuthRoute = AUTH_ROUTES.some((route) => requestUrl.startsWith(route));
     const isSilentSessionCheck = requestUrl.startsWith("/auth/me");
 

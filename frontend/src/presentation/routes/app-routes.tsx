@@ -1,3 +1,4 @@
+import {RecentIdentity} from "../../features/security/Center";
 import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
 import { syncWorkspaceAppearance } from "../../infrastructure/theme/workspace-appearance";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
@@ -77,6 +78,7 @@ export const AppRoutes = () => {
   <>
     <GlobalTextTranslator />
     <RouteErrorBoundary>
+      <><RecentIdentity/>
       <Routes>
       <Route element={<><CookieConsentBanner inlineNotice={/^\/firma-contratto\/?$/i.test(pathname)} /><Outlet /></>}>
         <Route path="/firma-contratto" element={withPageLoader(<ContractSigningPage />)} />
@@ -156,7 +158,7 @@ export const AppRoutes = () => {
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      </Routes></>
     </RouteErrorBoundary>
   </>
 );

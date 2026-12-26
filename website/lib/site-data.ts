@@ -256,6 +256,7 @@ export const legalDocuments = {
     intro:
       "Documento operativo preliminare per l’utilizzo di Fleetum come SaaS B2B. La versione contrattuale finale deve essere approvata legalmente prima della vendita definitiva.",
     items: [
+      ["Sicurezza dell’account", "Usa solo dispositivi o gestori di credenziali sotto il tuo controllo. Non condividere password, QR o codici. Conserva separatamente i codici di recupero. Prima di sostituire un dispositivo, verifica che sia disponibile un altro metodo di accesso. In caso di perdita, revoca gli accessi da un dispositivo sicuro e segnala l’accaduto all’amministratore. Reimpostare la password non disattiva il secondo fattore. In assenza di metodi utilizzabili occorre una verifica dell’identità e dei poteri aziendali da parte dell’assistenza."],
       [
         "Oggetto",
         "Fleetum fornisce strumenti software per booking noleggi, contratti, clienti, flotta, manutenzioni, scadenze e dashboard operative.",

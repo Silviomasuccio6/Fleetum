@@ -21,7 +21,7 @@ basePrisma.$on("error", (event) => {
   logger.error(
     {
       target: event.target,
-      message: event.message
+      message: "Database request failed"
     },
     "Prisma client error"
   );
@@ -75,7 +75,7 @@ export const prisma = basePrisma.$extends({
           metrics.recordPrismaError(operation);
           logger.error(
             {
-              error,
+              errorCode: error instanceof Error && "code" in error && typeof error.code==="string" && /^P[0-9]{4}$/.test(error.code) ? error.code : "DATABASE_ERROR",
               model: model ?? "raw",
               action: operation,
               durationMs: Number(durationMs.toFixed(2))

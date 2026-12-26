@@ -1,3 +1,5 @@
+import {prisma} from "../../infrastructure/database/prisma/client.js";
+import {notify} from "./account-factors.js";
 import { AuditLogRepository } from "../../domain/repositories/audit-log-repository.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import { LoginAttemptStoreService } from "./login-attempt-store-service.js";
@@ -39,6 +41,11 @@ export class AuthThreatDetectionService {
       }
     );
 
+    if(result.locked && result.failures===MAX_ATTEMPTS) {
+      // Only a unique active match may receive the generic warning.
+      const users=await prisma.user.findMany({where:{email:{equals:email,mode:"insensitive"},deletedAt:null,status:"ACTIVE",tenant:{is:{isActive:true,deletedAt:null}}},select:{id:true,tenantId:true},take:2});
+      if(users.length===1)await prisma.$transaction(tx=>notify(tx,{tenantId:users[0].tenantId,userId:users[0].id},"Tentativi di accesso bloccati"));
+    }
     if (result.locked && tenantIdForAudit) {
       await this.auditRepository.create({
         tenantId: tenantIdForAudit,

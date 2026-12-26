@@ -31,9 +31,10 @@ const asLegalDocument = (notice: (typeof publicNotices)[keyof typeof publicNotic
 const termsDocument: LegalDocument = {
   badge: "Termini",
   title: "Termini e condizioni del servizio",
-  version: "2026-05-17",
+  version: "2026-12-26",
   intro: "Documento operativo preliminare per l'utilizzo di Fleetum come SaaS B2B. La versione contrattuale finale deve essere approvata legalmente prima della vendita definitiva.",
   sections: [
+    { title: "Sicurezza dell’account", body: "Usa solo dispositivi o gestori di credenziali sotto il tuo controllo. Non condividere password, QR o codici. Conserva separatamente i codici di recupero. Prima di sostituire un dispositivo, verifica che sia disponibile un altro metodo di accesso. In caso di perdita, revoca gli accessi da un dispositivo sicuro e segnala l’accaduto all’amministratore. Reimpostare la password non disattiva il secondo fattore. In assenza di metodi utilizzabili occorre una verifica dell’identità e dei poteri aziendali da parte dell’assistenza." },
     { title: "Oggetto", body: "Fleetum fornisce strumenti software per booking noleggi, contratti, clienti, flotta, manutenzioni, scadenze e dashboard operative." },
     { title: "Account aziendale", body: "Ogni azienda cliente opera nel proprio workspace tenant. Gli utenti devono mantenere credenziali sicure e usare ruoli coerenti con le responsabilità interne." },
     { title: "Piani e pagamenti", body: "L'accesso alle funzionalità dipende dal piano attivo. Mancati pagamenti o uso non conforme possono comportare limitazioni o sospensione del servizio." },

@@ -2,7 +2,7 @@ import { httpClient } from "../../infrastructure/api/http-client";
 
 export const authUseCases = {
   login: (input: { email: string; password: string }) =>
-    httpClient.post<{ refreshExpiresAt: string; user: any; csrfToken: string }>("/auth/login", input),
+    httpClient.post<{ requiresSecondFactor?:boolean;mustEnroll?:boolean;refreshExpiresAt: string; user: any; csrfToken: string }>("/auth/login", input),
   forgotPassword: (email: string) => httpClient.post("/auth/forgot-password", { email }),
   resetPassword: (input: { token: string; newPassword: string }) => httpClient.post("/auth/reset-password", input),
   acceptInvite: (input: { token: string; password: string; firstName?: string; lastName?: string }) =>
