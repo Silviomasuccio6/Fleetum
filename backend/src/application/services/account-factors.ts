@@ -59,7 +59,7 @@ const key = () => {
 const aad = (u: Owner) => Buffer.from(JSON.stringify(["Fleetum", "TOTP", 1, u.tenantId, u.userId]));
 export function encrypt(u: Owner, secret: string) {
   const iv = randomBytes(12),
-    cipher = createCipheriv("aes-256-gcm", key(), iv);
+    cipher = createCipheriv("aes-256-gcm", key(), iv, { authTagLength: 16 });
   cipher.setAAD(aad(u));
   return Buffer.concat([iv, cipher.update(secret, "utf8"), cipher.final(), cipher.getAuthTag()]).toString(
     "base64",
@@ -67,7 +67,7 @@ export function encrypt(u: Owner, secret: string) {
 }
 export function decrypt(u: Owner, encrypted: string) {
   const bytes = Buffer.from(encrypted, "base64"),
-    decipher = createDecipheriv("aes-256-gcm", key(), bytes.subarray(0, 12));
+    decipher = createDecipheriv("aes-256-gcm", key(), bytes.subarray(0, 12), { authTagLength: 16 });
   decipher.setAAD(aad(u));
   decipher.setAuthTag(bytes.subarray(-16));
   return Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]).toString("utf8");

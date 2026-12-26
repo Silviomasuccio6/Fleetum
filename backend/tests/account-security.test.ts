@@ -35,6 +35,8 @@ test("Six digits per 30 seconds, single use and bound to the exact account", () 
     assert.equal(app.issuer, "Fleetum");
     const box = encrypt(u, app.secret.base32);
     assert.ok(!box.includes(app.secret.base32));
+    assert.equal(Buffer.from(box, "base64").length, 12 + Buffer.byteLength(app.secret.base32) + 16);
+    assert.equal(decrypt(u, box), app.secret.base32);
     assert.throws(() => decrypt({ ...u, tenantId: "elsewhere" }, box));
     assert.throws(() => decrypt({ ...u, userId: "elsewhere" }, box));
     const valid = app.generate({ timestamp: now });
