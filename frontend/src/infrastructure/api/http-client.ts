@@ -250,7 +250,8 @@ api.interceptors.response.use(
 
     // Field validation belongs to the form. Other errors get one finite popup;
     // the inline explanation remains and owns any duplicate announcement.
-    if (!isSilentSessionCheck && !isAuthRoute && apiErrorCode !== "VALIDATION_ERROR") {
+    const inlineIdentityError = requestUrl === "/auth/security/verify" && apiErrorCode === "FACTOR_INVALID";
+    if (!isSilentSessionCheck && !isAuthRoute && !inlineIdentityError && apiErrorCode !== "VALIDATION_ERROR") {
       snackbar.error(message, {origin:"transport", scope:originalRequest._fleetumNoticeScope, key:JSON.stringify([originalRequest.method,requestUrl,apiErrorCode,message])});
     }
     return Promise.reject(
