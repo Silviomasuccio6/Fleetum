@@ -205,7 +205,13 @@ test("SEC-02: reset consumption, password update, pending-token invalidation and
       accountChallenge:{deleteMany:async()=>({count:0})},
       accountEvent:{create:async()=>({id:"test-event"})},
       user: {
-      findUniqueOrThrow:async()=>({tenantId:user.tenantId}),
+      findUniqueOrThrow: async ({ where, select }: any) => {
+        assert.deepEqual(where, { id: user.id });
+        assert.deepEqual(select, { tenantId: true, passwordHash: true });
+        const write = operations.find(({ operation }) => operation === "update-password")!;
+        operations.push({ operation: "verify-write", args: where });
+        return { tenantId: user.tenantId, passwordHash: write.args.data.passwordHash };
+      },
       findFirst:async()=>null,
       updateMany: async (args: any) => {
         operations.push({ operation: "update-password", args });
@@ -233,7 +239,7 @@ test("SEC-02: reset consumption, password update, pending-token invalidation and
   assert.deepEqual(result, { success: true });
   assert.deepEqual(
     operations.map(({ operation }) => operation),
-    ["lock-user", "consume-reset", "update-password", "invalidate-other-resets", "revoke-sessions"]
+    ["lock-user", "consume-reset", "update-password", "verify-write", "invalidate-other-resets", "revoke-sessions"]
   );
 
   const passwordWrite = operations.find(({ operation }) => operation === "update-password")!.args;
@@ -247,6 +253,34 @@ test("SEC-02: reset consumption, password update, pending-token invalidation and
 
   const sessionRevocation = operations.find(({ operation }) => operation === "revoke-sessions")!.args;
   assert.deepEqual(sessionRevocation.where, { userId: user.id, revokedAt: null });
+});
+
+test("SEC-02: a failed password read-back aborts the transaction without confirming reset", async (t) => {
+  const user = syntheticUser("ACTIVE");
+  const originalFind = prisma.passwordResetToken.findFirst;
+  const originalTx = prisma.$transaction;
+  t.after(() => {
+    (prisma.passwordResetToken as any).findFirst = originalFind;
+    (prisma as any).$transaction = originalTx;
+  });
+  (prisma.passwordResetToken as any).findFirst = async () => ({ id: "reset", userId: user.id, user });
+  let committed = false;
+  (prisma as any).$transaction = async (execute: any) => {
+    await execute({
+      $queryRaw: async () => [{ id: user.id }],
+      passwordResetToken: { updateMany: async () => ({ count: 1 }) },
+      user: {
+        updateMany: async () => ({ count: 1 }),
+        findUniqueOrThrow: async () => ({ tenantId: user.tenantId, passwordHash: "unchanged" })
+      }
+    });
+    committed = true;
+  };
+  await assert.rejects(
+    new ResetPasswordUseCase().execute({ token: "synthetic-reset-value", newPassword: "Synthetic-Test-47!" }),
+    { code: "PASSWORD_SAVE_FAILED", statusCode: 500 }
+  );
+  assert.equal(committed, false);
 });
 
 test("SEC-02: a password login verified before reset cannot create a session with the stale hash", async (t) => {

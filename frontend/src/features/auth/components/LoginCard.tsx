@@ -1,7 +1,7 @@
 import {KeyLogin, FactorLogin, type SignedIn} from "../../security/access";
 import {Center} from "../../security/Center";
 import { getDemoHref } from "../../../presentation/routes/public-home";
-import { FormEvent, MouseEvent as ReactMouseEvent, useMemo, useRef, useState } from "react";
+import { FormEvent, MouseEvent as ReactMouseEvent, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuthStore } from "../../../application/stores/auth-store";
 import { authUseCases } from "../../../application/usecases/auth-usecases";
@@ -71,7 +71,8 @@ export const LoginCard = () => {
   const welcome = searchParams.get("welcome");
   const passkeyLogin = typeof window !== "undefined" && (window.location?.hostname === "localhost" || searchParams.get("passkey")==="1");
   const [email, setEmail] = useState(searchParams.get("email") ?? "");
-  const [password, setPassword] = useState("");
+  const [passwordStatus, setPasswordStatus] = useState<"empty" | "short" | "ready">("empty");
+  const describePassword = (value: string) => !value ? "empty" : value.length < 8 ? "short" : "ready";
   const [remember, setRemember] = useState(true);
   const [pwVisible, setPwVisible] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -79,15 +80,8 @@ export const LoginCard = () => {
   const [shake, setShake] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const emailError = useMemo(() => {
-    if (email.length === 0) return "";
-    return isValidEmail(email) ? "" : "Inserisci un'email valida";
-  }, [email]);
-
-  const passwordError = useMemo(() => {
-    if (password.length === 0) return "";
-    return password.length >= 8 ? "" : "Minimo 8 caratteri";
-  }, [password]);
+  const emailError = email && !isValidEmail(email) ? "Inserisci un'email valida" : "";
+  const passwordError = passwordStatus === "short" ? "Minimo 8 caratteri" : "";
 
   const triggerShake = () => {
     setShake(true);
@@ -111,7 +105,7 @@ export const LoginCard = () => {
 
   const [step,stage]=useState(searchParams.get("step")??"");
   const complete=(result:SignedIn)=>{
-    if(result.mustEnroll){setPassword("");stage("enroll");return;}
+    if(result.mustEnroll){setPasswordStatus("empty");stage("enroll");return;}
       setSession(result.user, remember);
       prefetchPrimaryTenantRoutes();
       setSuccess(true);
@@ -123,15 +117,23 @@ export const LoginCard = () => {
     setFormError(null);
     if(loading||success)return;
 
-    if (!isValidEmail(email) || password.length < 8) {
+    // Autofill can replace either value without dispatching a React change event.
+    // Read both fields together, before the next render. Preserve the password exactly.
+    const form = new FormData(event.currentTarget);
+    const submittedEmail = String(form.get("email") ?? "");
+    const password = String(form.get("password") ?? "");
+    setEmail(submittedEmail);
+    setPasswordStatus(describePassword(password));
+    setPwVisible(false);
+    if (!isValidEmail(submittedEmail) || password.length < 8) {
       triggerShake();
       return;
     }
 
     setLoading(true);
     try {
-      const result = await authUseCases.login({ email, password });
-      if (result.requiresSecondFactor) {setPassword("");stage("factor");return;}
+      const result = await authUseCases.login({ email: submittedEmail, password });
+      if (result.requiresSecondFactor) {setPasswordStatus("empty");stage("factor");return;}
       complete(result);
     } catch (error) {
       setFormError((error as Error).message || "Credenziali non valide");
@@ -163,7 +165,7 @@ export const LoginCard = () => {
         </div>
 
 
-        {step==="factor"?<FactorLogin complete={complete} cancel={()=>{stage("");setFormError(null);}}/>:<form onSubmit={onSubmit} className="premium-login-form" noValidate>
+        {step==="factor"?<FactorLogin complete={complete} cancel={()=>{stage("");setFormError(null);}}/>:<form method="post" onSubmit={onSubmit} className="premium-login-form" noValidate>
           <div className="premium-login-social-grid premium-login-social-grid--single">
             {passkeyLogin && <KeyLogin complete={complete} error={setFormError} disabled={loading||success}/>}
             <button
@@ -198,8 +200,10 @@ export const LoginCard = () => {
             <span className="premium-login-field-icon-wrap"><MailIcon /></span>
             <input
               id="premium-login-email"
+              name="email"
               type="email"
-              value={email}
+              defaultValue={email}
+              autoCapitalize="none" autoCorrect="off" spellCheck={false}
               onChange={(event) => setEmail(event.target.value)}
               placeholder="nome@azienda.com"
               autoComplete={passkeyLogin ? "username webauthn" : "username"}
@@ -210,13 +214,14 @@ export const LoginCard = () => {
           <label className="premium-login-field-label" htmlFor="premium-login-password">
             Password
           </label>
-          <div className={`premium-login-field ${passwordError ? "is-error" : ""} ${password && !passwordError ? "is-ok" : ""}`}>
+          <div className={`premium-login-field ${passwordError ? "is-error" : ""} ${passwordStatus === "ready" ? "is-ok" : ""}`}>
             <span className="premium-login-field-icon-wrap"><LockIcon /></span>
             <input
               id="premium-login-password"
+              name="password"
               type={pwVisible ? "text" : "password"}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
+              autoCapitalize="none" autoCorrect="off" spellCheck={false}
+              onChange={(event) => setPasswordStatus(describePassword(event.target.value))}
               placeholder="••••••••••••"
               autoComplete="current-password"
             />

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode, type FormEvent } from "react";
-import { ChevronRight, KeyRound, Laptop, Smartphone, X } from "lucide-react";
-import { httpClient } from "../../infrastructure/api/http-client";
+import { useEffect, useId, useRef, useState, type ReactNode, type FormEvent } from "react";
+import { ChevronRight, Eye, EyeOff, KeyRound, Laptop, Smartphone, X } from "lucide-react";
+import { httpClient, HttpClientError } from "../../infrastructure/api/http-client";
 import { useAuthStore } from "../../application/stores/auth-store";
 import { authUseCases } from "../../application/usecases/auth-usecases";
 import { api, assertion, Digits, explain, post, supported } from "./access";
@@ -106,41 +106,74 @@ function Dialog({ title, close, children }: { title: string; close: () => void; 
   );
 }
 function Check({ data, done }: { data: State; done: () => void }) {
+  const fieldId = useId();
+  const [visible, setVisible] = useState(false);
   const [busy, wait] = useState(false),
     [error, set] = useState("");
+  const canUsePassword = data.enrollment || (data.required < 2 && (data.totp || data.required === 0));
+  useEffect(() => {
+    if (!visible) return;
+    const hide = () => setVisible(false);
+    window.addEventListener("blur", hide);
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      window.removeEventListener("blur", hide);
+      document.removeEventListener("visibilitychange", hide);
+    };
+  }, [visible]);
   const verify = async (form?: FormData) => {
     if (busy) return;
+    setVisible(false);
     wait(true);
     set("");
     try {
       await post("verify", form ? Object.fromEntries(form) : await assertion("verify"));
       done();
     } catch (e) {
-      set(explain(e));
+      // Keep joint password and TOTP failures indistinguishable.
+      if (form && e instanceof HttpClientError && e.code === "FACTOR_INVALID") {
+        set(data.totp
+          ? "Identità non confermata. Controlla la password Fleetum e il codice dell’app."
+          : "Identità non confermata. Controlla la password Fleetum o usa il recupero password.");
+      } else set(explain(e));
     } finally {
       wait(false);
     }
   };
   return (
     <>
-      <p>Per proteggere il tuo account, conferma la tua identità prima di continuare.</p>
+      <p id={fieldId + "-hint"}>
+        {data.method === "SOCIAL" && canUsePassword
+          ? "Usa la password del gestionale Fleetum anche se hai effettuato l’accesso con Google."
+          : "Per proteggere il tuo account, conferma la tua identità prima di continuare."}
+      </p>
       {data.keys.length > 0 && data.rules.allowKeys && supported() && (
         <button className="f-secondary" disabled={busy} onClick={() => void verify()}>
           <KeyRound size={17} />
           Conferma con Passkey
         </button>
       )}
-      {(data.enrollment || (data.required < 2 && (data.totp || data.required === 0))) && (
-        <form
+      {canUsePassword && (
+        <form method="post"
           onSubmit={(e) => {
             e.preventDefault();
             void verify(new FormData(e.currentTarget));
           }}
         >
-          <label>
-            Password attuale
-            <input type="password" autoComplete="current-password" name="password" maxLength={256} required />
-          </label>
+          <div>
+            <label htmlFor={fieldId}>Password Fleetum</label>
+            <div className="f-confirm-password" onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) setVisible(false);
+            }}>
+              <input id={fieldId} type={visible ? "text" : "password"} autoComplete="current-password"
+                autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                aria-describedby={fieldId + "-hint"} name="password" maxLength={256} required />
+              <button type="button" aria-label={visible ? "Nascondi password" : "Mostra password"}
+                aria-controls={fieldId} disabled={busy} onClick={() => setVisible((v) => !v)}>
+                {visible ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}
+              </button>
+            </div>
+          </div>
           {data.totp && (
             <label>
               Codice dell’app o di recupero
@@ -150,6 +183,7 @@ function Check({ data, done }: { data: State; done: () => void }) {
           <button type="submit" className="f-primary" disabled={busy}>
             Conferma identità
           </button>
+          <a className="f-forgot" href="/forgot-password">Password dimenticata?</a>
         </form>
       )}
       {error && <p role="alert">{error}</p>}

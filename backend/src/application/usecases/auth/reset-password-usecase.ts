@@ -6,6 +6,12 @@ import { lockUserForAuthMutation } from "../../../infrastructure/database/prisma
 import { AppError } from "../../../shared/errors/app-error.js";
 import { hashToken } from "../../../infrastructure/email/email-queue-service.js";
 
+const verificationFailed = () => new AppError(
+  "Non è stato possibile verificare il salvataggio. La password non è stata modificata.",
+  500,
+  "PASSWORD_SAVE_FAILED"
+);
+
 export class ResetPasswordUseCase {
   async execute(input: { token: string; newPassword: string }) {
     const tokenHash = hashToken(input.token);
@@ -30,6 +36,8 @@ export class ResetPasswordUseCase {
     // Avoid the password-hash cost for clearly invalid or ineligible tokens.
     assertNewPasswordLength(input.newPassword);
     const passwordHash = await bcrypt.hash(input.newPassword, 12);
+    // Use the same verifier as login, outside the transaction and its row lock.
+    if (!(await bcrypt.compare(input.newPassword, passwordHash))) throw verificationFailed();
 
     await prisma.$transaction(async (tx) => {
       const now = new Date();
@@ -58,7 +66,13 @@ export class ResetPasswordUseCase {
         throw new AppError("Token reset non valido o scaduto", 400, "INVALID_TOKEN");
       }
 
-      const after=await tx.user.findUniqueOrThrow({where:{id:record.userId},select:{tenantId:true}});
+      // Check the persisted value before consuming the reset for good. A mismatch
+      // rolls the entire transaction back, including token and session changes.
+      const after = await tx.user.findUniqueOrThrow({
+        where: { id: record.userId },
+        select: { tenantId: true, passwordHash: true }
+      });
+      if (after.passwordHash !== passwordHash) throw verificationFailed();
       await changed(tx,{userId:record.userId,tenantId:after.tenantId},"Password reimpostata");
       await tx.passwordResetToken.updateMany({
         where: { userId: record.userId, id: { not: record.id }, usedAt: null },
