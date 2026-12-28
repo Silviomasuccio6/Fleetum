@@ -30,6 +30,7 @@ type State = {
   admin: boolean;
   enrollment: boolean;
   canEnroll: boolean;
+  canEnrollPasskey?: boolean;
   required: number;
   method: string;
   remaining: number;
@@ -451,6 +452,7 @@ export function Center({ enroll = false }: { enroll?: boolean }) {
       </section>
     );
   const limited = enroll || d.enrollment;
+  const canAddPasskey = d.canEnrollPasskey ?? d.canEnroll;
   return (
     <section className="f-sec f-center" aria-label="Sicurezza dell’account">
       <header>
@@ -493,7 +495,7 @@ export function Center({ enroll = false }: { enroll?: boolean }) {
           "Rigenera",
           "totp/renew",
         )}
-      {(d.canEnroll || d.keys.length > 0) && (
+      {(canAddPasskey || d.keys.length > 0) && (
         <section>
           <h2>Passkey</h2>
           <p>
@@ -511,7 +513,7 @@ export function Center({ enroll = false }: { enroll?: boolean }) {
               )}
             </div>
           ))}
-          {d.canEnroll &&
+          {canAddPasskey &&
             (d.rules.allowKeys && supported() ? (
               <button className="f-secondary" onClick={() => start("passkey/register")}>
                 <KeyRound size={16} />
@@ -529,7 +531,7 @@ export function Center({ enroll = false }: { enroll?: boolean }) {
               <a href="/login?passkey=1" target="_blank" rel="noopener noreferrer">
                 Accesso con Passkey
               </a>{" "}
-              · Salva questo collegamento per accedere anche da un altro browser.
+              · Usa questo collegamento se il browser non suggerisce la Passkey nel campo email.
             </p>
           )}
         </section>

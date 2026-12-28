@@ -1,4 +1,4 @@
-import { accountBinding, mayEnroll, localTrial } from "../src/application/services/account-rollout.js";
+import { accountBinding, mayEnroll, mayEnrollPasskey, localTrial } from "../src/application/services/account-rollout.js";
 import { permissionForEnrollment, updateSecurity } from "../src/application/services/account-center.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -131,6 +131,8 @@ test("Security notices contain only a generic event, no authentication material"
 
 test("A pilot binds one profile in one tenant. Company policy, bulk logout and other registrations stay blocked", async () => {
   const prior = process.env.ACCOUNT_SECURITY_PILOT;
+  const enrollment = process.env.ACCOUNT_PASSKEY_ENROLLMENT;
+  delete process.env.ACCOUNT_PASSKEY_ENROLLMENT;
   const pilot = { ...u, sessionId: "session-a" };
   const sibling = { ...pilot, userId: "other" };
   const outside = { ...pilot, tenantId: "other" };
@@ -143,10 +145,24 @@ test("A pilot binds one profile in one tenant. Company policy, bulk logout and o
     process.env.ACCOUNT_SECURITY_PILOT = accountBinding(pilot);
     assert.equal(localTrial(), false);
     assert.equal(mayEnroll(pilot), true);
+    assert.equal(mayEnrollPasskey(pilot), true);
     for (const actor of [sibling, outside]) {
       assert.equal(mayEnroll(actor), false);
+      assert.equal(mayEnrollPasskey(actor), false);
       await assert.rejects(permissionForEnrollment(actor), { code: "FACTOR_UNAVAILABLE" });
       for (const op of ["passkey/register", "totp/start", "totp/finish", "alerts"]) {
+        await assert.rejects(updateSecurity(actor, op, {}), { code: "FACTOR_UNAVAILABLE" });
+      }
+    }
+    for (const value of ["pilot", "ALL", "*", "all ", "true", ""]) {
+      process.env.ACCOUNT_PASSKEY_ENROLLMENT = value;
+      assert.equal(mayEnrollPasskey(sibling), false);
+    }
+    process.env.ACCOUNT_PASSKEY_ENROLLMENT = "all";
+    for (const actor of [sibling, outside]) {
+      assert.equal(mayEnrollPasskey(actor), true);
+      assert.equal(mayEnroll(actor), false);
+      for (const op of ["totp/start", "totp/finish", "alerts", "policy", "revoke-company"]) {
         await assert.rejects(updateSecurity(actor, op, {}), { code: "FACTOR_UNAVAILABLE" });
       }
     }
@@ -154,6 +170,8 @@ test("A pilot binds one profile in one tenant. Company policy, bulk logout and o
       await assert.rejects(updateSecurity(pilot, op, {}), { code: "FACTOR_UNAVAILABLE" });
     }
   } finally {
+    if (enrollment === undefined) delete process.env.ACCOUNT_PASSKEY_ENROLLMENT;
+    else process.env.ACCOUNT_PASSKEY_ENROLLMENT = enrollment;
     if (prior === undefined) delete process.env.ACCOUNT_SECURITY_PILOT;
     else process.env.ACCOUNT_SECURITY_PILOT = prior;
   }

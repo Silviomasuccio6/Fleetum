@@ -7,7 +7,7 @@ import * as jsx from "react/jsx-runtime";
 
 // Use the real submit handler without a session, network or browser dependency.
 // React saw only the initial email. Autofill subsequently updated the DOM.
-function loginForm() {
+function loginForm(search = "email=old@example.invalid") {
   const source = readFileSync(new URL("../src/features/auth/components/LoginCard.tsx", import.meta.url), "utf8")
     .replaceAll("import.meta.env", "({})");
   const { outputText } = ts.transpileModule(source, { compilerOptions: {
@@ -18,7 +18,7 @@ function loginForm() {
   const mocks = {
     useState: (initial: unknown) => [initial, noop], useRef: () => ({ current: null }),
     useMemo: (fn: () => unknown) => fn(), useNavigate: () => noop,
-    useSearchParams: () => [new URLSearchParams("email=old@example.invalid")],
+    useSearchParams: () => [new URLSearchParams(search)], KeyLogin: () => null,
     useAuthStore: () => noop, getApiBaseUrl: () => "/api", getPostLoginReturnTo: () => "/",
     AuthBackToWebsite: noop, Link: noop, getDemoHref: () => "/demo",
     authUseCases: { login: async (input: unknown) => { calls.push(input); return { requiresSecondFactor: true }; } }
@@ -49,10 +49,36 @@ function loginForm() {
   }
   return {
     calls,
+    passkey: nodes.find(node => node.type === mocks.KeyLogin).props,
+    autocomplete: (name: string) => nodes.find(node => node.props.name === name).props.autoComplete,
     submit: (email: string, password: string) =>
       form.props.onSubmit({ preventDefault: noop, currentTarget: { email, password } })
   };
 }
+
+test("the ordinary email field offers native passkeys without adding a button", () => {
+  for (const search of ["", "next=%2Fbooking", "passkey=0", "passkey=true"]) {
+    const form = loginForm(search);
+    assert.equal(form.passkey.manual, false);
+    assert.equal(form.autocomplete("email"), "username webauthn");
+    assert.equal(form.autocomplete("password"), "current-password");
+  }
+  assert.equal(loginForm("passkey=1").passkey.manual, true);
+});
+
+test("password and native selection cannot submit two simultaneous logins", async () => {
+  const password = () => ({ requiresSecondFactor: true });
+  const form = loginForm();
+  let selections = 0;
+  const select = async () => { selections++; return password(); };
+  await Promise.all([form.submit("qa@example.invalid", "Synthetic-22!"), form.passkey.signIn(select)]);
+  assert.equal(form.calls.length, 1);
+  assert.equal(selections, 0);
+  const second = loginForm();
+  await Promise.all([second.passkey.signIn(select), second.submit("qa@example.invalid", "Synthetic-22!")]);
+  assert.equal(second.calls.length, 0);
+  assert.equal(selections, 1);
+});
 
 test("login submits the current DOM fields verbatim even without a change event", async () => {
   const { submit, calls } = loginForm();

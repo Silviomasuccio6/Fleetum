@@ -19,3 +19,9 @@ export function localTrial(): boolean {
 export function mayEnroll(u: Owner): boolean {
   return localTrial() || process.env.ACCOUNT_SECURITY_PILOT === accountBinding(u);
 }
+
+// Only passkey enrollment can be expanded independently of the security pilot.
+// The tenant policy and recent identity check still apply to every enrollment.
+export function mayEnrollPasskey(u: Owner): boolean {
+  return process.env.ACCOUNT_PASSKEY_ENROLLMENT === "all" || mayEnroll(u);
+}

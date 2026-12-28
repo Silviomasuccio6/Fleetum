@@ -69,7 +69,9 @@ export const LoginCard = () => {
 
   const returnTo = getPostLoginReturnTo(`?${searchParams.toString()}`);
   const welcome = searchParams.get("welcome");
-  const passkeyLogin = typeof window !== "undefined" && (window.location?.hostname === "localhost" || searchParams.get("passkey")==="1");
+  // The old link remains a manual fallback for browsers without conditional UI.
+  const manualPasskey = searchParams.get("passkey") === "1";
+  const submitting = useRef(false);
   const [email, setEmail] = useState(searchParams.get("email") ?? "");
   const [passwordStatus, setPasswordStatus] = useState<"empty" | "short" | "ready">("empty");
   const describePassword = (value: string) => !value ? "empty" : value.length < 8 ? "short" : "ready";
@@ -112,10 +114,28 @@ export const LoginCard = () => {
       window.setTimeout(() => navigate(returnTo, { replace: true }), 450);
   };
   if(step==="enroll")return <div className="f-enroll"><Center enroll/></div>;
+  // Native selection and a form submit can finish in the same render cycle.
+  const signIn = async (attempt: () => Promise<SignedIn & { requiresSecondFactor?: boolean }>) => {
+    if (submitting.current || loading || success) return;
+    submitting.current = true;
+    setFormError(null);
+    setLoading(true);
+    try {
+      const result = await attempt();
+      if (result.requiresSecondFactor) { setPasswordStatus("empty"); stage("factor"); return; }
+      complete(result);
+    } catch (error) {
+      setFormError((error as Error).message || "Credenziali non valide");
+      triggerShake();
+    } finally {
+      submitting.current = false;
+      setLoading(false);
+    }
+  };
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submitting.current || loading || success) return;
     setFormError(null);
-    if(loading||success)return;
 
     // Autofill can replace either value without dispatching a React change event.
     // Read both fields together, before the next render. Preserve the password exactly.
@@ -130,20 +150,11 @@ export const LoginCard = () => {
       return;
     }
 
-    setLoading(true);
-    try {
-      const result = await authUseCases.login({ email: submittedEmail, password });
-      if (result.requiresSecondFactor) {setPasswordStatus("empty");stage("factor");return;}
-      complete(result);
-    } catch (error) {
-      setFormError((error as Error).message || "Credenziali non valide");
-      triggerShake();
-    } finally {
-      setLoading(false);
-    }
+    await signIn(() => authUseCases.login({ email: submittedEmail, password }));
   };
 
   const openGoogleAuth = () => {
+    if (submitting.current || loading || success) return;
     const target = new URL(googleAuthUrl, window.location.origin);
     target.searchParams.set("returnTo", returnTo);
     window.location.href = target.toString();
@@ -167,11 +178,12 @@ export const LoginCard = () => {
 
         {step==="factor"?<FactorLogin complete={complete} cancel={()=>{stage("");setFormError(null);}}/>:<form method="post" onSubmit={onSubmit} className="premium-login-form" noValidate>
           <div className="premium-login-social-grid premium-login-social-grid--single">
-            {passkeyLogin && <KeyLogin complete={complete} error={setFormError} disabled={loading||success}/>}
+            <KeyLogin manual={manualPasskey} signIn={signIn} error={setFormError} disabled={loading || success} />
             <button
               type="button"
               data-cursor="hover"
               className="premium-login-social-btn premium-login-social-btn--google"
+              disabled={loading || success}
               onClick={openGoogleAuth}
             >
               <GoogleLogo />
@@ -206,7 +218,7 @@ export const LoginCard = () => {
               autoCapitalize="none" autoCorrect="off" spellCheck={false}
               onChange={(event) => setEmail(event.target.value)}
               placeholder="nome@azienda.com"
-              autoComplete={passkeyLogin ? "username webauthn" : "username"}
+              autoComplete="username webauthn"
             />
           </div>
           {emailError && <p className="premium-login-error">{emailError}</p>}
