@@ -1,4 +1,4 @@
-import { mayEnroll, localTrial } from "./account-rollout.js";
+import { mayEnroll, mayEnrollPasskey, localTrial } from "./account-rollout.js";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "../../infrastructure/database/prisma/client.js";
@@ -136,6 +136,7 @@ export async function summary(u: Actor) {
         .filter((s) => !expired(rules, s))
         .map(({ userAgent, ...s }) => ({ ...s, ...describe(userAgent), current: s.id === u.sessionId })),
       canEnroll: mayEnroll(u),
+      canEnrollPasskey: mayEnrollPasskey(u) && rules.allowKeys,
       admin: localTrial() && roles.includes("ADMIN"),
       rules: {
         revision: rules.revision,
@@ -181,9 +182,10 @@ export async function verifyOwner(u: Actor, input: { key: KeyUse } | { password:
   });
 }
 export async function permissionForEnrollment(u: Actor) {
-  if (!mayEnroll(u)) throw unavailable();
+  if (!mayEnrollPasskey(u)) throw unavailable();
   return prisma.$transaction(async (tx) => {
-    const { session } = await guarded(tx, u);
+    const { session, rules } = await guarded(tx, u);
+    if (!rules.allowKeys) throw unavailable();
     if (!recent(session.verifiedAt)) throw recentError();
     return session.user.email;
   });
@@ -191,7 +193,8 @@ export async function permissionForEnrollment(u: Actor) {
 export async function updateSecurity(u: Actor, op: string, body: unknown, ticket?: string) {
   // A rollout must never let a single administrator force a tenant-wide policy.
   if (!localTrial() && (op === "policy" || op === "revoke-company")) throw unavailable();
-  if (!mayEnroll(u) && ["passkey/register", "totp/start", "totp/finish", "alerts"].includes(op))
+  if (op === "passkey/register" && !mayEnrollPasskey(u)) throw unavailable();
+  if (!mayEnroll(u) && ["totp/start", "totp/finish", "alerts"].includes(op))
     throw unavailable();
   return protect(u, () =>
     prisma.$transaction(async (tx) => {

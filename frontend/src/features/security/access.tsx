@@ -11,13 +11,16 @@ export type SignedIn = { user: User; mustEnroll?: boolean };
 export const post = <T = void,>(path: string, data: object = {}) =>
   httpClient.post<T>(api + "/" + path, data);
 export const explain = (e: unknown) =>
-  e instanceof DOMException || (e instanceof Error && /NotAllowed|Abort|cancelled/i.test(e.message))
+  e instanceof DOMException ||
+  (e instanceof Error && (e.cause instanceof DOMException && ["NotAllowedError", "AbortError"].includes(e.cause.name)
+    || /NotAllowed|Abort|cancelled/i.test(e.message)))
     ? "Verifica annullata. Puoi riprovare o usare un altro metodo."
     : e instanceof Error
       ? e.message
       : "Operazione non riuscita.";
 export async function assertion(mode: "login" | "conditional" | "verify", live = () => true) {
   const kit = await import("@simplewebauthn/browser");
+  if (!live()) throw new DOMException("cancelled", "AbortError");
   const optionsJSON = await post<Parameters<typeof kit.startAuthentication>[0]["optionsJSON"]>(
     mode === "verify" ? "verify/options" : "options",
     { mode },
@@ -28,63 +31,83 @@ export async function assertion(mode: "login" | "conditional" | "verify", live =
   return { mode, response };
 }
 export function KeyLogin({
-  complete,
+  manual,
+  signIn,
   error,
   disabled,
 }: {
-  complete: (result: SignedIn) => void;
+  manual: boolean;
+  signIn: (attempt: () => Promise<SignedIn>) => Promise<void>;
   error: (text: string) => void;
   disabled: boolean;
 }) {
   const [busy, setBusy] = useState(false);
-  const lock = useRef(false);
-  const latest = useRef({ complete, error, disabled });
-  latest.current = { complete, error, disabled };
-  const turn = useRef(0);
-  const start = async (auto: boolean, id: number) => {
-    const live = () => turn.current === id && !latest.current.disabled;
-    if (!live() || lock.current) return;
-    if (!auto) {
-      setBusy(true);
-      latest.current.error("");
-    }
-    try {
-      const data = await assertion(auto ? "conditional" : "login", live);
-      if (!live() || lock.current) return;
-      lock.current = true;
-      const result = await post<SignedIn>("login", data);
-      if (live()) latest.current.complete(result);
-    } catch (e) {
-      if (live() && !auto) latest.current.error(explain(e));
-    } finally {
-      if (turn.current === id) {
-        setBusy(false);
-        lock.current = false;
-      }
-    }
-  };
+  const latest = useRef({ signIn, error, disabled });
+  latest.current = { signIn, error, disabled };
   useEffect(() => {
-    if (!supported() || disabled) return;
-    const id = ++turn.current;
+    if (!supported() || disabled) {
+      setBusy(false);
+      return;
+    }
+    let disposed = false;
+    let turn = 0;
+    let preparedAt = 0;
+    let abort: (() => void) | undefined;
+
+    const start = async (mode: "login" | "conditional") => {
+      const id = ++turn;
+      const live = () => !disposed && id === turn && !latest.current.disabled;
+      try {
+        const data = await assertion(mode, live);
+        if (!live()) return;
+        setBusy(false);
+        await latest.current.signIn(() => post<SignedIn>("login", data));
+      } catch (e) {
+        // An unavailable suggestion must never prevent password or Google login.
+        if (mode === "login" && live()) {
+          setBusy(false);
+          latest.current.error(explain(e));
+        }
+      }
+    };
+    // A ticket lasts five minutes. Refresh a stale suggestion on interaction,
+    // without polling while the login page is open.
+    const prepare = () => {
+      if (disposed || document.hidden || Date.now() - preparedAt < 240_000) return;
+      preparedAt = Date.now();
+      void start("conditional");
+    };
     void import("@simplewebauthn/browser")
       .then(async (kit) => {
-        if ((await kit.browserSupportsWebAuthnAutofill()) && turn.current === id) await start(true, id);
+        if (disposed) return;
+        abort = () => kit.WebAuthnAbortService.cancelCeremony();
+        if (busy) return start("login");
+        if (!(await kit.browserSupportsWebAuthnAutofill()) || disposed) return;
+        document.addEventListener("visibilitychange", prepare);
+        document.addEventListener("focusin", prepare);
+        prepare();
       })
-      .catch(() => undefined);
+      .catch((e) => {
+        if (busy && !disposed) {
+          setBusy(false);
+          latest.current.error(explain(e));
+        }
+      });
     return () => {
-      ++turn.current;
-      void import("@simplewebauthn/browser").then((m) => m.WebAuthnAbortService.cancelCeremony());
+      disposed = true;
+      document.removeEventListener("visibilitychange", prepare);
+      document.removeEventListener("focusin", prepare);
+      abort?.();
     };
-  }, [disabled]);
-  if (!supported()) return null;
+  }, [disabled, busy]);
+
+  if (!manual || !supported()) return null;
   return (
     <button
       type="button"
       className="premium-login-social-btn f-key-login"
       disabled={busy || disabled}
-      onClick={() => {
-        if (!lock.current) void start(false, ++turn.current);
-      }}
+      onClick={() => { error(""); setBusy(true); }}
     >
       <KeyRound aria-hidden size={18} />
       {busy ? "Attendi il dispositivo…" : "Accedi con Passkey"}

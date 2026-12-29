@@ -1,4 +1,4 @@
-import { mayEnroll } from "./account-rollout.js";
+import { mayEnrollPasskey } from "./account-rollout.js";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -45,7 +45,7 @@ export type KeyUse = Owner & { id: string; counter: bigint; next: bigint; public
 export async function registerOptions(actor: Actor, email: string) {
   const { rpID } = rp();
   const keys = await prisma.accountKey.findMany({ where: owner(actor), select: { id: true } });
-  if (!mayEnroll(actor) || keys.length >= 12 || !(await policy(prisma, actor.tenantId)).allowKeys)
+  if (!mayEnrollPasskey(actor) || keys.length >= 12 || !(await policy(prisma, actor.tenantId)).allowKeys)
     throw unavailable();
   const options = await generateRegistrationOptions({
     rpID,
@@ -72,7 +72,7 @@ export async function registerKey(
     throw invalid();
   const { rpID, origin } = rp();
   if (
-    !mayEnroll(actor) ||
+    !mayEnrollPasskey(actor) ||
     !(await policy(tx, actor.tenantId)).allowKeys ||
     (await tx.accountKey.count({ where: owner(actor) })) >= 12
   )
